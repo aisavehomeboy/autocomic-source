@@ -236,7 +236,7 @@
         "name": "哔哩哔哩漫画",
         "fileName": "bilibilimanga.js",
         "key": "bilibilimanga",
-        "version": "1.0.1",
+        "version": "1.0.2",
         "recommendedPlatforms": [
             "android",
             "desktop",

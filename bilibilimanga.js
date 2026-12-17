@@ -3,7 +3,7 @@
 class BilibiliManga extends ComicSource {
   name = "哔哩哔哩漫画";
   key = "bilibilimanga";
-  version = "1.0.1";
+  version = "1.0.2";
   minAppVersion = "1.6.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/bilibilimanga.js";
   recommendedPlatforms = ["android", "desktop", "cli"];
@@ -784,11 +784,15 @@ class BilibiliManga extends ComicSource {
       );
       const imgs = Array.isArray(data?.images) ? data.images : [];
       return {
-        images: imgs.map((img) => img.path),
+        images: imgs.map((img) => {
+          const p = String(img?.path || "");
+          return p.startsWith("/") ? `https://manga.hdslb.com${p}` : p;
+        }),
       };
     },
 
-    onImageLoad: async (imagePath, comicId, epId) => {
+    onImageLoad: async (imageKey, comicId, epId) => {
+      const imagePath = String(imageKey || "").replace(/^https?:\/\/manga\.hdslb\.com(?=\/)/, "");
       const quality = this.loadSetting("imageQuality") ?? "@1100w.avif";
       const { privBig, m1 } = this._getKeyPair();
       const urls = JSON.stringify([`${imagePath}${quality}`]);
