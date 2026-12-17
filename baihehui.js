@@ -8,12 +8,16 @@ class Baihehui extends ComicSource {
     // unique id of the source
     key = "baihehui"
 
-    version = "1.0.1"
+    version = "1.0.2"
 
     minAppVersion = "1.4.0"
 
     // update url
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/baihehui.js"
+
+    recommendedPlatforms = ["android", "desktop", "cli"]
+
+    webNote = "图床跳转与跨站策略触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI。"
 
     settings = {
         domains: {

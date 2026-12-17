@@ -4,11 +4,15 @@ class Manwa extends ComicSource {
 
     key = "manwa"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/manwa.js"
+
+    recommendedPlatforms = ["android", "desktop", "cli"]
+
+    webNote = "漫蛙全站及镜像在部分网络出口下会被 stgw 网关 302 重定向至 Google，且章节图片需 AES-CBC 解密并校验 Referer；推荐使用 Android、桌面端或 CLI 配合可用网络节点访问。"
 
     static defaultBaseUrl = "https://manwa.me"
     static MIRROR_DISCOVERY_URL = "https://fuwbp.cc/mw666"
@@ -69,32 +73,66 @@ class Manwa extends ComicSource {
     _isGoogleRedirectHtml(body) {
         if (!body) return false;
         const s = String(body);
-        return s.includes("<title>Google</title>") || (s.includes("schema.org/WebPage") && s.includes("google"));
+        return (
+            s.includes("<title>Google</title>") ||
+            s.includes("consent.google.com") ||
+            (s.includes("schema.org/WebPage") && s.toLowerCase().includes("google"))
+        );
+    }
+
+    _isGoogleRedirectResponse(res) {
+        if (!res) return false;
+        const finalUrl = String(res.finalUrl || res.url || "").toLowerCase();
+        if (/^https?:\/\/([^/]+\.)?google\.[a-z.]+(\/|$|\?)/i.test(finalUrl)) {
+            return true;
+        }
+        const headers = res.headers || {};
+        for (const k of Object.keys(headers)) {
+            if (String(k).toLowerCase() === "location") {
+                const loc = String(headers[k] || "").toLowerCase();
+                if (/google\.[a-z.]+/i.test(loc)) return true;
+            }
+        }
+        return this._isGoogleRedirectHtml(res.body);
+    }
+
+    async _request(url, extraHeaders) {
+        const headers = extraHeaders ? { ...this.headers, ...extraHeaders } : this.headers;
+        let res;
+        try {
+            res = await Network.get(url, headers);
+        } catch (err) {
+            if (String(err || "").toLowerCase().includes("google")) {
+                throw "当前网络出口被腾讯网关重定向至 Google，请更换代理/网络节点或在源设置尝试刷新镜像域名";
+            }
+            throw err;
+        }
+        if (this._isGoogleRedirectResponse(res)) {
+            throw "当前网络出口被腾讯网关重定向至 Google，请更换代理/网络节点或在源设置尝试刷新镜像域名";
+        }
+        if (res.status >= 300 && res.status < 400) {
+            throw `当前网络出口可能被网关重定向（HTTP ${res.status}），请更换代理/网络节点或在源设置尝试刷新镜像域名`;
+        }
+        if (res.status !== 200) {
+            throw `HTTP ${res.status} 请求失败 (${url})`;
+        }
+        return res;
     }
 
     async fetchHtml(url) {
-        const res = await Network.get(url, this.headers);
-        if (res.status !== 200) {
-            throw `Invalid status code: ${res.status}`;
-        }
-        if (this._isGoogleRedirectHtml(res.body)) {
-            throw "站点被网关重定向至 Google，请更换网络或尝试在设置中更新镜像域名";
-        }
+        const res = await this._request(url);
         return new HtmlDocument(res.body);
     }
 
     async fetchJson(url) {
-        const res = await Network.get(url, {
-            ...this.headers,
+        const res = await this._request(url, {
             "X-Requested-With": "XMLHttpRequest",
         });
-        if (res.status !== 200) {
-            throw `Invalid status code: ${res.status}`;
+        try {
+            return JSON.parse(res.body);
+        } catch (_) {
+            throw "站点返回了非 JSON 数据（可能被网关重定向或拦截），请更换代理/网络节点或在源设置尝试刷新镜像域名";
         }
-        if (this._isGoogleRedirectHtml(res.body)) {
-            throw "站点被网关重定向至 Google，请更换网络或尝试在设置中更新镜像域名";
-        }
-        return JSON.parse(res.body);
     }
 
     async refreshLiveDomain(showMessage) {
@@ -109,9 +147,16 @@ class Manwa extends ComicSource {
                     const decoded = Convert.decodeUtf8(Convert.decodeBase64(m[1]));
                     const parsed = JSON.parse(decoded);
                     if (Array.isArray(parsed)) {
-                        candidates = parsed
+                        const discovered = parsed
                             .map((u) => String(u || "").trim().replace(/\/+$/, ""))
                             .filter(Boolean);
+                        if (discovered.length > 0) {
+                            const merged = [...discovered];
+                            for (const fb of Manwa.FALLBACK_MIRRORS) {
+                                if (!merged.includes(fb)) merged.push(fb);
+                            }
+                            candidates = merged;
+                        }
                     }
                 }
             }
@@ -121,7 +166,7 @@ class Manwa extends ComicSource {
         for (const candidate of candidates) {
             try {
                 const checkRes = await Network.get(`${candidate}/rank`, this.headers);
-                if (checkRes.status === 200 && checkRes.body && !this._isGoogleRedirectHtml(checkRes.body)) {
+                if (checkRes.status === 200 && checkRes.body && !this._isGoogleRedirectResponse(checkRes)) {
                     this.saveData("discovered_domain", candidate);
                     if (showMessage) UI.showMessage(`已更新可用域名：${candidate}`);
                     return candidate;
@@ -130,7 +175,7 @@ class Manwa extends ComicSource {
                 // try next
             }
         }
-        if (showMessage) UI.showMessage("未找到可直连的可用镜像域名（当前网络可能被重定向）");
+        if (showMessage) UI.showMessage("当前网络出口被腾讯网关重定向至 Google，或镜像均无法直连，请更换代理/网络节点后重试");
         return null;
     }
 

@@ -2,9 +2,11 @@
 class Guazimanhua extends ComicSource {
   name = "瓜子漫画";
   key = "guazimanhua";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/guazimanhua.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床无 CORS 响应且触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。";
 
   settings = {
     domains: {

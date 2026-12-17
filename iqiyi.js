@@ -1,9 +1,11 @@
 class Iqiyi extends ComicSource {
   name = "爱奇艺叭嗒";
   key = "iqiyi";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/iqiyi.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。";
 
   static BASE_URL = "https://bud.m.iqiyi.com";
   static API_HOST = "comic.iqiyi.com";

@@ -118,11 +118,15 @@ class Mh160 extends ComicSource {
 
   key = "mh160";
 
-  version = "1.0.0";
+  version = "1.0.1";
 
   minAppVersion = "1.0.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/mh160.js";
+
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote = "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。";
 
   settings = {
     domains: {

@@ -1,7 +1,7 @@
 class Comicabc extends ComicSource {
   name = "無限動漫";
   key = "comicabc";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/comicabc.js";
 
@@ -170,14 +170,14 @@ class Comicabc extends ComicSource {
               const comicId = params.slice(0, dashIdx);
               const chapterIdWithHtml = params.slice(dashIdx + 1);
               const chapterId = chapterIdWithHtml.split(".html")[0];
-              chUrl = `${Comicabc.CHAPTERS_BASE_URL}/online/new-${comicId}.html?ch=${chapterId}`;
+              chUrl = `${Comicabc.BASE_URL}/online/new-${comicId}.html?ch=${chapterId}`;
             }
           }
           if (!chUrl) {
             const href = String(el.attributes["href"] || "").trim();
             if (!href) continue;
             if (href.startsWith("/online/")) {
-              chUrl = `${Comicabc.CHAPTERS_BASE_URL}${href}`;
+              chUrl = `${Comicabc.BASE_URL}${href}`;
             } else {
               chUrl = this.resolveUrl(targetUrl, href);
             }
@@ -205,30 +205,44 @@ class Comicabc extends ComicSource {
     },
 
     loadEp: async (comicId, epId) => {
-      const pageUrl = this.resolveUrl(Comicabc.CHAPTERS_BASE_URL, epId);
-      const res = await Network.get(pageUrl, {
-        Referer: `${Comicabc.BASE_URL}/`,
-      });
-      if (res.status !== 200) {
-        throw `Invalid status code: ${res.status}`;
-      }
-      const html = String(res.body || "");
+      const normalizedEpId = String(epId || "").replace(
+        /^https?:\/\/articles\.onemoreplace\.tw(?=\/online\/)/i,
+        Comicabc.BASE_URL
+      );
+      const pageUrl = this.resolveUrl(Comicabc.BASE_URL, normalizedEpId);
       const scriptPattern = /<script[^>]*language=["']?javascript["']?[^>]*>([\s\S]*?)<\/script>/gi;
-      let targetScriptContent = null;
-      let match;
-      while ((match = scriptPattern.exec(html)) !== null) {
-        if (match[1].includes('$("#comics-pics").html(xx)')) {
-          targetScriptContent = match[1];
-          break;
+      const findPicScript = (body) => {
+        scriptPattern.lastIndex = 0;
+        let match;
+        while ((match = scriptPattern.exec(body)) !== null) {
+          if (match[1].includes('$("#comics-pics").html(xx)')) {
+            return match[1];
+          }
+        }
+        return null;
+      };
+
+      let activePageUrl = pageUrl;
+      let html = String((await this.getPage(activePageUrl)) || "");
+      let targetScriptContent = findPicScript(html);
+
+      if (!targetScriptContent && activePageUrl.startsWith(`${Comicabc.BASE_URL}/online/`)) {
+        const fallbackUrl = Comicabc.CHAPTERS_BASE_URL + activePageUrl.slice(Comicabc.BASE_URL.length);
+        const fallbackHtml = String((await this.getPage(fallbackUrl)) || "");
+        const fallbackScript = findPicScript(fallbackHtml);
+        if (fallbackScript) {
+          activePageUrl = fallbackUrl;
+          html = fallbackHtml;
+          targetScriptContent = fallbackScript;
         }
       }
       if (!targetScriptContent) {
-        throw "无法找到包含图片数据的脚本";
+        throw "无法找到包含图片数据的脚本（章节页可能被站点拦截或缺少有效 Referer）";
       }
 
       const cutIdx = targetScriptContent.indexOf('$("#comics-pics")');
       const scriptContent = (cutIdx !== -1 ? targetScriptContent.slice(0, cutIdx) : targetScriptContent)
-        .replace(/document\.location/g, JSON.stringify(pageUrl));
+        .replace(/document\.location/g, JSON.stringify(activePageUrl));
 
       const urlMatch = /s="'\s*\+\s*(.*?)\s*\+\s*'"\s*draggable/.exec(scriptContent);
       if (!urlMatch) {
@@ -279,7 +293,7 @@ class Comicabc extends ComicSource {
     onImageLoad: (url, comicId, epId) => {
       return {
         headers: {
-          Referer: `${Comicabc.CHAPTERS_BASE_URL}/`,
+          Referer: `${Comicabc.BASE_URL}/`,
         },
       };
     },

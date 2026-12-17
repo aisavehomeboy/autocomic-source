@@ -172,7 +172,7 @@ const HIKARI_GCM_DECRYPT_FN = `
 class Hikarinagi extends ComicSource {
   name = "Hikarinagi";
   key = "hikarinagi";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.6.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/hikarinagi.js";
 
@@ -181,25 +181,317 @@ class Hikarinagi extends ComicSource {
   static DEFAULT_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
 
+  _fallbackCookieHeader = "";
+
+  _readSetting(key, fallback) {
+    try {
+      const value = this.loadSetting(key);
+      return value === undefined || value === null ? fallback : value;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  get _isWeb() {
+    try {
+      return APP.platform === "web";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  _parseCookiePairs(rawCookie) {
+    if (!rawCookie) return [];
+    let raw = String(rawCookie).trim();
+    if (!raw) return [];
+    if (/^cookie\s*:/i.test(raw)) {
+      raw = raw.replace(/^cookie\s*:/i, "").trim();
+    }
+    const skipAttrs = {
+      path: true,
+      domain: true,
+      expires: true,
+      "max-age": true,
+      samesite: true,
+      secure: true,
+      httponly: true,
+    };
+    const byName = new Map();
+    for (const part of raw.split(/[;\r\n]+/)) {
+      const seg = part.trim();
+      if (!seg) continue;
+      const eqIdx = seg.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const name = seg.slice(0, eqIdx).trim();
+      const value = seg.slice(eqIdx + 1).trim();
+      if (!name || skipAttrs[name.toLowerCase()]) continue;
+      byName.set(name, value);
+    }
+    const pairs = [];
+    for (const [name, value] of byName.entries()) {
+      pairs.push({ name, value });
+    }
+    return pairs;
+  }
+
+  _setCookiesOnStore(pairs) {
+    if (!Array.isArray(pairs) || pairs.length === 0) {
+      this._fallbackCookieHeader = "";
+      return true;
+    }
+    const cookies = pairs.map(
+      (item) => new Cookie({ name: item.name, value: item.value, domain: ".hikarinagi.org" })
+    );
+    try {
+      Network.setCookies(Hikarinagi.BASE_URL, cookies);
+      this._fallbackCookieHeader = "";
+      return true;
+    } catch (e) {
+      this._fallbackCookieHeader = pairs.map((item) => `${item.name}=${item.value}`).join("; ");
+      return false;
+    }
+  }
+
+  _syncConfiguredCookies(force = false) {
+    const settingCookie = String(this._readSetting("cookie", "") || "").trim();
+    const lastSettingCookie = this.loadData("_last_setting_cookie");
+    const clearedCookieVal = this.loadData("_cleared_cookie_val");
+
+    if (force) {
+      const target = settingCookie || String(this.loadData("_active_cookie") || "").trim();
+      this.deleteData("_cleared_cookie_val");
+      this.saveData("_last_setting_cookie", settingCookie);
+      if (target) {
+        const pairs = this._parseCookiePairs(target);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", target);
+          this._setCookiesOnStore(pairs);
+          return pairs.length;
+        }
+      }
+      return 0;
+    }
+
+    if (lastSettingCookie === undefined) {
+      this.saveData("_last_setting_cookie", settingCookie);
+      if (settingCookie && settingCookie !== clearedCookieVal) {
+        const pairs = this._parseCookiePairs(settingCookie);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", settingCookie);
+          this._setCookiesOnStore(pairs);
+          return pairs.length;
+        }
+      }
+    } else if (settingCookie !== lastSettingCookie) {
+      this.saveData("_last_setting_cookie", settingCookie);
+      this.deleteData("_cleared_cookie_val");
+      if (settingCookie) {
+        const pairs = this._parseCookiePairs(settingCookie);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", settingCookie);
+          this._setCookiesOnStore(pairs);
+          return pairs.length;
+        }
+      } else {
+        this.deleteData("_active_cookie");
+        this._fallbackCookieHeader = "";
+        try {
+          Network.deleteCookies(Hikarinagi.BASE_URL);
+        } catch (e) {}
+        return 0;
+      }
+    }
+
+    const activeCookie = String(this.loadData("_active_cookie") || "").trim();
+    if (activeCookie) {
+      const pairs = this._parseCookiePairs(activeCookie);
+      if (pairs.length > 0) {
+        this._setCookiesOnStore(pairs);
+        return pairs.length;
+      }
+    }
+    return 0;
+  }
+
+  async _verifyAuthSession(skipSync = false) {
+    if (!skipSync) {
+      this._syncConfiguredCookies();
+    }
+    const baseHeaders = {
+      "User-Agent": Hikarinagi.DEFAULT_UA,
+      Referer: `${Hikarinagi.BASE_URL}/mangas`,
+      Accept: "application/json",
+      ...(this._fallbackCookieHeader ? { Cookie: this._fallbackCookieHeader } : {}),
+    };
+    let testComicId = "";
+    let testEpId = "";
+    try {
+      const browseRes = await Network.get(
+        `${Hikarinagi.BASE_URL}/api/pages/mangas/browse?page=1&page_size=5&sort=heat:desc`,
+        baseHeaders
+      );
+      if (browseRes.status === 200) {
+        const browseJson = JSON.parse(browseRes.body);
+        const items = Array.isArray(browseJson?.list?.items) ? browseJson.list.items : [];
+        for (const item of items) {
+          if (!item || !item.id) continue;
+          const detailRes = await Network.get(
+            `${Hikarinagi.BASE_URL}/api/pages/mangas/${item.id}`,
+            baseHeaders
+          );
+          if (detailRes.status !== 200) continue;
+          const detailJson = JSON.parse(detailRes.body);
+          const chapters = Array.isArray(detailJson?.chapters) ? detailJson.chapters : [];
+          if (chapters.length > 0 && chapters[0]?.id) {
+            testComicId = String(item.id);
+            testEpId = String(chapters[0].id);
+            break;
+          }
+          if (!testComicId) {
+            testComicId = String(item.id);
+            testEpId = "1";
+          }
+        }
+      }
+    } catch (e) {
+      return { ok: false, message: `校验请求失败：${e && e.message ? e.message : String(e)}` };
+    }
+    if (!testComicId) {
+      return { ok: false, message: "无法获取测试章节以校验 Cookie" };
+    }
+    try {
+      const readerRes = await Network.get(
+        `${Hikarinagi.BASE_URL}/api/pages/mangas/reader/${testComicId}/${testEpId}`,
+        {
+          ...baseHeaders,
+          Referer: `${Hikarinagi.BASE_URL}/mangas/${testComicId}/read/${testEpId}`,
+          "cache-time": "no",
+        }
+      );
+      if (readerRes.status === 401) {
+        return {
+          ok: false,
+          message: "Cookie 无效或未包含登录凭证（HTTP 401），请确认已复制完整 Cookie",
+        };
+      }
+      if (readerRes.status === 200 || readerRes.status === 404) {
+        return { ok: true, message: "Cookie 验证有效，已同步登录态" };
+      }
+      return { ok: false, message: `校验返回 HTTP ${readerRes.status}` };
+    } catch (e) {
+      return { ok: false, message: `校验失败：${e && e.message ? e.message : String(e)}` };
+    }
+  }
+
+  init() {
+    this._syncConfiguredCookies();
+  }
+
+  settings = {
+    cookie: {
+      title: "登录 Cookie（用于 Web/CLI 或手动导入，格式：name1=val1; name2=val2，从浏览器请求头复制）",
+      type: "input",
+      default: "",
+    },
+    verifyCookie: {
+      title: "验证/同步 Cookie（保存上方 Cookie 后可同步并验证章节阅读权限）",
+      type: "callback",
+      buttonText: "验证/同步 Cookie",
+      callback: async () => {
+        const raw = String(this._readSetting("cookie", "") || "").trim();
+        let existingCookies = [];
+        try {
+          existingCookies = (await Network.getCookies(Hikarinagi.BASE_URL)) || [];
+        } catch (e) {}
+        if (!raw && existingCookies.length === 0 && !this.loadData("_active_cookie")) {
+          UI.showMessage("未检测到 Cookie，请先在上方填写 Cookie 或在账号管理中使用 WebView / Cookie 登录");
+          return;
+        }
+        if (raw) {
+          const pairs = this._parseCookiePairs(raw);
+          if (pairs.length === 0) {
+            UI.showMessage("Cookie 格式无效，请输入 name=value; ... 格式");
+            return;
+          }
+          this._syncConfiguredCookies(true);
+        } else {
+          this._syncConfiguredCookies(true);
+        }
+        if (this._isWeb) {
+          UI.showMessage("已保存 Cookie 配置（注意：Web 端浏览器会限制脚本携带 Cookie 头，若 401 请改用桌面/Android 端）");
+          return;
+        }
+        const check = await this._verifyAuthSession();
+        UI.showMessage(check.message);
+      },
+    },
+    logoutAction: {
+      title: "退出登录/清除 Cookie",
+      type: "callback",
+      buttonText: "退出登录/清除 Cookie",
+      callback: () => {
+        this.account.logout();
+        UI.showMessage("已退出登录并清除 Hikarinagi Cookie");
+      },
+    },
+  };
+
   account = {
     loginWithWebview: {
       url: `${Hikarinagi.BASE_URL}/login`,
       checkStatus: (url) => {
         return url.startsWith(Hikarinagi.BASE_URL) && !url.includes("/login");
       },
-      onLoginSuccess: () => {},
+      onLoginSuccess: () => {
+        this.deleteData("_cleared_cookie_val");
+        this.deleteData("_active_cookie");
+        this.saveData("_last_setting_cookie", String(this._readSetting("cookie", "") || "").trim());
+      },
+    },
+    loginWithCookies: {
+      fields: ["Cookie (name1=val1; name2=val2)"],
+      validate: async (values) => {
+        const raw = Array.isArray(values) ? String(values[0] || "").trim() : "";
+        const pairs = this._parseCookiePairs(raw);
+        if (pairs.length === 0) return false;
+        this._setCookiesOnStore(pairs);
+        const check = await this._verifyAuthSession(true);
+        if (check.ok) {
+          this.deleteData("_cleared_cookie_val");
+          this.saveData("_last_setting_cookie", String(this._readSetting("cookie", "") || "").trim());
+          this.saveData("_active_cookie", raw);
+          return true;
+        }
+        this._fallbackCookieHeader = "";
+        try {
+          Network.deleteCookies(Hikarinagi.BASE_URL);
+        } catch (e) {}
+        return false;
+      },
     },
     logout: () => {
-      Network.deleteCookies(Hikarinagi.BASE_URL);
+      const settingCookie = String(this._readSetting("cookie", "") || "").trim();
+      this.saveData("_cleared_cookie_val", settingCookie);
+      this.saveData("_last_setting_cookie", settingCookie);
+      this.deleteData("_active_cookie");
+      this._fallbackCookieHeader = "";
+      try {
+        Network.deleteCookies(Hikarinagi.BASE_URL);
+      } catch (e) {}
     },
   };
 
   get _headers() {
-    return {
+    this._syncConfiguredCookies();
+    const h = {
       "User-Agent": Hikarinagi.DEFAULT_UA,
       Referer: `${Hikarinagi.BASE_URL}/mangas`,
       Accept: "application/json",
     };
+    if (this._fallbackCookieHeader) {
+      h.Cookie = this._fallbackCookieHeader;
+    }
+    return h;
   }
 
   _resolveCover(item) {
@@ -487,10 +779,15 @@ class Hikarinagi extends ComicSource {
         {
           ...this._headers,
           Referer: `${Hikarinagi.BASE_URL}/mangas/${comicId}/read/${epId}`,
+          "cache-time": "no",
         }
       );
       if (res.status === 401) {
-        throw new Error("请先在账号登录中通过 WebView 登录 Hikarinagi");
+        throw new Error(
+          this._isWeb
+            ? "请先登录 Hikarinagi（Web 端浏览器会拦截手动 Cookie 头，如需阅读受限章节请改用桌面/Android 客户端完成 WebView 或 Cookie 登录）"
+            : "请先登录 Hikarinagi（可在「账号登录」中使用 WebView / Cookie 登录，或在「漫画源设置」中填写 Cookie）"
+        );
       }
       if (res.status !== 200) {
         throw new Error(`HTTP ${res.status}`);
@@ -528,16 +825,24 @@ class Hikarinagi extends ComicSource {
         keyArr[i] = tokenBytes[i] ^ tokenBytes[i + 32];
       }
       const aadStr = `manga:page:${comicId}:${epId}:${pid}`;
+      try {
+        this._syncConfiguredCookies();
+      } catch (e) {}
+
+      const reqHeaders = {
+        "User-Agent": Hikarinagi.DEFAULT_UA,
+        Origin: Hikarinagi.BASE_URL,
+        Referer: `${Hikarinagi.BASE_URL}/mangas/${comicId}/read/${epId}`,
+        "Content-Type": "application/json",
+      };
+      if (this._fallbackCookieHeader) {
+        reqHeaders.Cookie = this._fallbackCookieHeader;
+      }
 
       return {
         url: cleanUrl,
         method: "POST",
-        headers: {
-          "User-Agent": Hikarinagi.DEFAULT_UA,
-          Origin: Hikarinagi.BASE_URL,
-          Referer: `${Hikarinagi.BASE_URL}/mangas/${comicId}/read/${epId}`,
-          "Content-Type": "application/json",
-        },
+        headers: reqHeaders,
         data: JSON.stringify({ p: tokenB64Url }),
         onResponse: async (buffer) => {
           return await compute(HIKARI_GCM_DECRYPT_FN, buffer, keyArr, aadStr);

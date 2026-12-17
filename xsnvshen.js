@@ -131,11 +131,15 @@ class Xsnvshen extends ComicSource {
 
   key = "xsnvshen";
 
-  version = "1.0.0";
+  version = "1.0.1";
 
   minAppVersion = "1.0.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/xsnvshen.js";
+
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote = "图集图床校验防盗链并触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。";
 
   settings = {
     domains: {

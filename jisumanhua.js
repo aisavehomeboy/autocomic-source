@@ -2,9 +2,11 @@
 class JisuManhua extends ComicSource {
   name = "极速漫画";
   key = "jisumanhua";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/jisumanhua.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。";
 
   static defaultRelay = "https://proxy.corsfix.com/?";
   static fallbackRelays = [

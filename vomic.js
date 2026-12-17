@@ -1,7 +1,7 @@
 class Vomic extends ComicSource {
   name = "vomic";
   key = "vomic";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/vomic.js";
 
@@ -131,6 +131,97 @@ class Vomic extends ComicSource {
     });
   }
 
+  _readSetting(key, fallback) {
+    try {
+      const value = this.loadSetting(key);
+      return value === undefined || value === null ? fallback : value;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  _cleanToken(raw) {
+    return String(raw || "")
+      .trim()
+      .replace(/^Bearer\s+/i, "")
+      .trim();
+  }
+
+  _resolveToken() {
+    const settingToken = this._cleanToken(this._readSetting("token", ""));
+    const lastSettingToken = this.loadData("_last_setting_token");
+    let savedToken = this._cleanToken(this.loadData("token") || "");
+
+    if (lastSettingToken === undefined) {
+      this.saveData("_last_setting_token", settingToken);
+      if (settingToken && !savedToken) {
+        this.saveData("token", settingToken);
+        savedToken = settingToken;
+      }
+    } else if (settingToken !== lastSettingToken) {
+      this.saveData("_last_setting_token", settingToken);
+      if (settingToken) {
+        this.saveData("token", settingToken);
+        savedToken = settingToken;
+      } else {
+        this.deleteData("token");
+        savedToken = "";
+      }
+    }
+
+    return savedToken || "";
+  }
+
+  init() {
+    this._resolveToken();
+  }
+
+  get settings() {
+    const savedToken = this._cleanToken(this.loadData("token") || "");
+    return {
+      token: {
+        title: "登录 Token（Bearer Token，可直接粘贴保存，或通过下方/账号管理登录后自动同步）",
+        type: "input",
+        default: savedToken,
+      },
+      loginAction: {
+        title: "账号密码登录（弹窗输入账号密码后自动保存并同步 Token）",
+        type: "callback",
+        buttonText: "账号登录",
+        callback: async () => {
+          try {
+            const username = await UI.showInputDialog(
+              "Vomic 登录 - 请输入账号（邮箱/手机号/用户名）",
+              (val) => (val && String(val).trim() ? null : "账号不能为空")
+            );
+            if (username == null) return;
+            const trimmedUser = String(username).trim();
+            if (!trimmedUser) return;
+            const password = await UI.showInputDialog(
+              "Vomic 登录 - 请输入密码",
+              (val) => (val ? null : "密码不能为空")
+            );
+            if (password == null || !password) return;
+            await this.account.login(trimmedUser, password);
+            this.saveData("account", [trimmedUser, password]);
+            UI.showMessage("登录成功，Token 已自动保存并同步");
+          } catch (e) {
+            UI.showMessage(`登录失败: ${e && e.message ? e.message : String(e)}`);
+          }
+        },
+      },
+      logoutAction: {
+        title: "退出登录并清除已保存的 Token",
+        type: "callback",
+        buttonText: "清除 Token",
+        callback: () => {
+          this.account.logout();
+          UI.showMessage("已退出登录并清除 Vomic Token");
+        },
+      },
+    };
+  }
+
   account = {
     login: async (account, pwd) => {
       const bodyObj = {
@@ -152,11 +243,17 @@ class Vomic extends ComicSource {
       if (json.code !== 200 || !json.token) {
         throw json.message || `登录失败 (${json.code})`;
       }
-      this.saveData("token", String(json.token));
+      const clean = this._cleanToken(json.token);
+      this.saveData("token", clean);
+      const curSetting = this._cleanToken(this._readSetting("token", ""));
+      this.saveData("_last_setting_token", curSetting);
       return "ok";
     },
     logout: () => {
       this.deleteData("token");
+      this.deleteData("account");
+      const curSetting = this._cleanToken(this._readSetting("token", ""));
+      this.saveData("_last_setting_token", curSetting);
     },
     registerWebsite: Vomic.BASE_URL,
   };
@@ -383,13 +480,13 @@ class Vomic extends ComicSource {
 
     loadEp: async (comicId, epId) => {
       const chapterId = String(epId || "").split("/").pop();
-      let token = this.loadData("token") || "";
+      let token = this._resolveToken();
 
       const fetchPages = async (tok) => {
         return this.apiGet(
           "c/getChapterInfo",
           { c_id: chapterId },
-          { Authorization: `Bearer ${tok}` }
+          { Authorization: `Bearer ${tok}`, "cache-time": "no" }
         );
       };
 
@@ -397,21 +494,28 @@ class Vomic extends ComicSource {
         const creds = this.loadData("account");
         if (Array.isArray(creds) && creds.length >= 2) {
           await this.account.login(creds[0], creds[1]);
-          token = this.loadData("token") || "";
+          token = this._resolveToken();
         } else {
-          throw "请先在账号管理中登录";
+          throw "请先在「账号管理」或「漫画源设置」中登录或填写 Token";
         }
       }
 
       let res = await fetchPages(token);
-      if (res.status === 401) {
+      let needRelogin = res.status === 401;
+      if (!needRelogin && res.status === 200) {
+        try {
+          const probeJson = JSON.parse(String(res.body || "{}"));
+          if (probeJson.code === 401) needRelogin = true;
+        } catch (e) {}
+      }
+      if (needRelogin) {
         const creds = this.loadData("account");
         if (Array.isArray(creds) && creds.length >= 2) {
           await this.account.login(creds[0], creds[1]);
-          token = this.loadData("token") || "";
+          token = this._resolveToken();
           res = await fetchPages(token);
         } else {
-          throw "Login expired";
+          throw "登录已过期或 Token 无效，请在「账号管理」或「漫画源设置」重新登录或更新 Token";
         }
       }
 

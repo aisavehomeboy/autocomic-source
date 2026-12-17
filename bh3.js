@@ -1,7 +1,7 @@
 class Bh3 extends ComicSource {
   name = "《崩坏3》IP站";
   key = "bh3";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/bh3.js";
 
@@ -24,8 +24,25 @@ class Bh3 extends ComicSource {
     return match ? match[1] : str.replace(/^\/+|\/+$/g, "");
   }
 
+  async getWithTransientRetry(url, headers = {}) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await Network.get(url, headers);
+        if (attempt === 0 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          continue;
+        }
+        return res;
+      } catch (err) {
+        lastError = err;
+        if (attempt === 1) throw err;
+      }
+    }
+    throw lastError;
+  }
+
   async fetchBookList() {
-    const res = await Network.get(`${Bh3.BASE_URL}/book`, {
+    const res = await this.getWithTransientRetry(`${Bh3.BASE_URL}/book`, {
       Referer: `${Bh3.BASE_URL}/`,
     });
     if (res.status !== 200) {
@@ -90,8 +107,8 @@ class Bh3 extends ComicSource {
       const bookId = this.normalizeBookId(id);
       const bookUrl = `${Bh3.BASE_URL}/book/${bookId}`;
       const [pageRes, chRes] = await Promise.all([
-        Network.get(bookUrl, { Referer: `${Bh3.BASE_URL}/` }),
-        Network.get(`${bookUrl}/get_chapter`, { Referer: bookUrl }),
+        this.getWithTransientRetry(bookUrl, { Referer: `${Bh3.BASE_URL}/` }),
+        this.getWithTransientRetry(`${bookUrl}/get_chapter`, { Referer: bookUrl }),
       ]);
       if (pageRes.status !== 200) {
         throw `Invalid status code: ${pageRes.status}`;
@@ -139,7 +156,7 @@ class Bh3 extends ComicSource {
       const chapterUrl = epPath.startsWith("book/")
         ? `${Bh3.BASE_URL}/${epPath}`
         : `${Bh3.BASE_URL}/book/${epPath}`;
-      const res = await Network.get(chapterUrl, {
+      const res = await this.getWithTransientRetry(chapterUrl, {
         Referer: `${Bh3.BASE_URL}/`,
       });
       if (res.status !== 200) {

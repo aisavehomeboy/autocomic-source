@@ -212,37 +212,49 @@
         "name": "百合会",
         "fileName": "baihehui.js",
         "key": "baihehui",
-        "version": "1.0.1"
+        "version": "1.0.2",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床跳转与跨站策略触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI。"
     },
     {
         "name": "巴卡漫画",
         "fileName": "bakamh.js",
         "key": "bakamh",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "《崩坏3》IP站",
         "fileName": "bh3.js",
         "key": "bh3",
-        "version": "1.0.0"
-    },
-    {
-        "name": "哔咔漫画 (unoriginal)",
-        "fileName": "bikamanhua.js",
-        "key": "bikamanhua",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "哔哩哔哩漫画",
         "fileName": "bilibilimanga.js",
         "key": "bilibilimanga",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "Web 端无法透传哔哩哔哩漫画接口校验所需的 buvid Cookie（公共代理下触发 code 99 拦截），推荐使用 Android、桌面端或 CLI。"
     },
     {
         "name": "嗶哩漫畫",
         "fileName": "bilimanga.js",
         "key": "bilimanga",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "Web 端无法覆盖桌面浏览器 User-Agent，站点会拦截电脑端阅读，推荐使用 Android、桌面端或 CLI。"
     },
     {
         "name": "香香腐宅",
@@ -263,34 +275,46 @@
         "version": "1.0.0"
     },
     {
-        "name": "CManhua",
-        "fileName": "cmanhua.js",
-        "key": "cmanhua",
-        "version": "1.0.0"
-    },
-    {
         "name": "無限動漫",
         "fileName": "comicabc.js",
         "key": "comicabc",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "动漫屋",
         "fileName": "dm5.js",
         "key": "dm5",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "漫畫狗",
         "fileName": "dogemanga.js",
         "key": "dogemanga",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "dogemanga.com 对部分出口 IP 及 Web 公共 CORS 中继返回 Cloudflare 403 WAF 拦截（非人机验证码跳转）；推荐使用 Android、桌面端或 CLI 搭配可用网络节点访问，或在设置中配置自定义镜像域名。"
     },
     {
         "name": "咚漫漫画",
         "fileName": "dongmanmanhua.js",
         "key": "dongmanmanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "读漫屋",
@@ -302,7 +326,13 @@
         "name": "瓜子漫画",
         "fileName": "guazimanhua.js",
         "key": "guazimanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床无 CORS 响应且触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "花火漫画",
@@ -314,7 +344,13 @@
         "name": "Hanime1.me",
         "fileName": "hanime1.js",
         "key": "hanime1",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "hanimeone.me 常对 Web 公共 CORS 中继（如 proxy.corsfix.com）返回 Cloudflare 403 拦截，且浏览器端无法使用内置验证；推荐使用 Android、桌面端或 CLI 客户端直连或通过内置浏览器验证。"
     },
     {
         "name": "HANMAN18",
@@ -326,13 +362,19 @@
         "name": "绅士会所",
         "fileName": "hentaiclub.js",
         "key": "hentaiclub",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床触发浏览器跨站 ORB 拦截或连接重置，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "Hikarinagi",
         "fileName": "hikarinagi.js",
         "key": "hikarinagi",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "花咔漫畫",
@@ -350,25 +392,49 @@
         "name": "爱奇艺叭嗒",
         "fileName": "iqiyi.js",
         "key": "iqiyi",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "极速漫画",
         "fileName": "jisumanhua.js",
         "key": "jisumanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "92漫画",
         "fileName": "jiuermanhua.js",
         "key": "jiuermanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床在浏览器跨站加载易超时或中止，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "90漫画网",
         "fileName": "jiulingmanhua.js",
         "key": "jiulingmanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床下发 Cross-Origin-Resource-Policy: same-origin，Web 端无法跨域展示图片，推荐使用 Android、桌面端或 CLI。"
     },
     {
         "name": "看漫画",
@@ -392,13 +458,25 @@
         "name": "漫本",
         "fileName": "manben.js",
         "key": "manben",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "站点接口与移动端模板依赖自定义 UA/Referer，Web 公共代理下受限，推荐使用 Android、桌面端或 CLI。"
     },
     {
         "name": "Mangabz",
         "fileName": "mangabz.js",
         "key": "mangabz",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "章节接口 chapterimage.ashx 与图床 image.mangabz.com 严格校验 Referer（Web 端无法透传时返回空响应或 403），推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "漫画manga",
@@ -422,7 +500,13 @@
         "name": "漫蛙",
         "fileName": "manwa.js",
         "key": "manwa",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "漫蛙全站及镜像在部分网络出口下会被 stgw 网关 302 重定向至 Google，且章节图片需 AES-CBC 解密并校验 Referer；推荐使用 Android、桌面端或 CLI 配合可用网络节点访问。"
     },
     {
         "name": "漫蛙漫画",
@@ -434,25 +518,37 @@
         "name": "Manwame",
         "fileName": "manwame.js",
         "key": "manwame",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "漫画160",
         "fileName": "mh160.js",
         "key": "mh160",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "漫神",
         "fileName": "mhkami.js",
         "key": "mhkami",
-        "version": "1.0.0"
-    },
-    {
-        "name": "喵趣漫画",
-        "fileName": "miaoqu.js",
-        "key": "miaoqu",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "漫神全部镜像仅限特定区域 IP 访问（其余地区返回 403），且站点未开放浏览器 CORS；推荐使用 Android、桌面端或 CLI 搭配可访问地区节点，或在设置中切换可用镜像域名。"
     },
     {
         "name": "米卡插画",
@@ -470,13 +566,7 @@
         "name": "NoyAcg",
         "fileName": "noyacg.js",
         "key": "noyacg",
-        "version": "1.0.0"
-    },
-    {
-        "name": "奇漫屋",
-        "fileName": "qimanwu.js",
-        "key": "qimanwu",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "Rehanman",
@@ -488,7 +578,13 @@
         "name": "肉漫屋",
         "fileName": "roumanwu.js",
         "key": "roumanwu",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "章节图床在 Web 公共代理/跨站下不稳定，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "如漫画",
@@ -497,22 +593,16 @@
         "version": "1.0.0"
     },
     {
-        "name": "如漫画 (unoriginal)",
-        "fileName": "rumanhuaunoriginal.js",
-        "key": "rumanhuaunoriginal",
-        "version": "1.0.0"
-    },
-    {
-        "name": "六漫画",
-        "fileName": "sixmh.js",
-        "key": "sixmh",
-        "version": "1.0.0"
-    },
-    {
         "name": "腾讯动漫",
         "fileName": "tencentcomics.js",
         "key": "tencentcomics",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床 manhua.acimg.cn 校验防盗链（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "泰拉记事社",
@@ -536,19 +626,25 @@
         "name": "TOPTOON頂通",
         "fileName": "toptoon.js",
         "key": "toptoon",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "Utifa",
         "fileName": "utifa.js",
         "key": "utifa",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图片流接口在 Web 公共中继易超 15 秒超时，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "vomic",
         "fileName": "vomic.js",
         "key": "vomic",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "我爱漫画",
@@ -566,13 +662,25 @@
         "name": "秀色女神",
         "fileName": "xsnvshen.js",
         "key": "xsnvshen",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图集图床校验防盗链并触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "177漫畫",
         "fileName": "yiqiqimanhua.js",
         "key": "yiqiqimanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "图床直连在浏览器下易中断且受防盗链限制，推荐使用 Android、桌面端或 CLI 阅读。"
     },
     {
         "name": "zero搬运网",

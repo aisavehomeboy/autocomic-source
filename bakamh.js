@@ -4,7 +4,7 @@ class Bakamh extends ComicSource {
 
     key = "bakamh"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
@@ -12,8 +12,27 @@ class Bakamh extends ComicSource {
 
     static defaultBaseUrl = "https://miwumh.com"
 
+    _fallbackCookieHeader = ""
+
+    _readSetting(key, fallback) {
+        try {
+            const value = this.loadSetting(key);
+            return value === undefined || value === null ? fallback : value;
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    get isWeb() {
+        try {
+            return APP.platform === "web";
+        } catch (e) {
+            return false;
+        }
+    }
+
     get baseUrl() {
-        let domain = this.loadSetting("domain");
+        let domain = this._readSetting("domain", "");
         if (typeof domain === "string" && domain.trim()) {
             let trimmed = domain.trim().replace(/\/+$/, "");
             if (!/^https?:\/\//i.test(trimmed)) {
@@ -24,10 +43,214 @@ class Bakamh extends ComicSource {
         return Bakamh.defaultBaseUrl;
     }
 
+    get cookieDomain() {
+        const host = this.baseUrl.replace(/^https?:\/\//i, "").split("/")[0].split(":")[0].toLowerCase();
+        return host.startsWith("www.") ? `.${host.slice(4)}` : host;
+    }
+
+    _parseCookiePairs(rawCookie) {
+        if (!rawCookie) return [];
+        let raw = String(rawCookie).trim();
+        if (!raw) return [];
+        if (/^cookie\s*:/i.test(raw)) {
+            raw = raw.replace(/^cookie\s*:/i, "").trim();
+        }
+        const skipAttrs = {
+            path: true,
+            domain: true,
+            expires: true,
+            "max-age": true,
+            samesite: true,
+            secure: true,
+            httponly: true,
+        };
+        const byName = new Map();
+        for (const part of raw.split(/[;\r\n]+/)) {
+            const seg = part.trim();
+            if (!seg) continue;
+            const eqIdx = seg.indexOf("=");
+            if (eqIdx <= 0) continue;
+            const name = seg.slice(0, eqIdx).trim();
+            const value = seg.slice(eqIdx + 1).trim();
+            if (!name || skipAttrs[name.toLowerCase()]) continue;
+            byName.set(name, value);
+        }
+        const pairs = [];
+        for (const [name, value] of byName.entries()) {
+            pairs.push({ name, value });
+        }
+        return pairs;
+    }
+
+    _setCookiesOnStore(pairs) {
+        if (!Array.isArray(pairs) || pairs.length === 0) {
+            this._fallbackCookieHeader = "";
+            return true;
+        }
+        const domain = this.cookieDomain;
+        const cookies = pairs.map((item) => new Cookie({ name: item.name, value: item.value, domain }));
+        try {
+            Network.setCookies(this.baseUrl, cookies);
+            this._fallbackCookieHeader = "";
+            return true;
+        } catch (e) {
+            this._fallbackCookieHeader = pairs.map((item) => `${item.name}=${item.value}`).join("; ");
+            return false;
+        }
+    }
+
+    _syncConfiguredCookies(force = false) {
+        const settingCookie = String(this._readSetting("cookie", "") || "").trim();
+        const lastSettingCookie = this.loadData("_last_setting_cookie");
+        const clearedCookieVal = this.loadData("_cleared_cookie_val");
+
+        if (force) {
+            const target = settingCookie || String(this.loadData("_active_cookie") || "").trim();
+            this.deleteData("_cleared_cookie_val");
+            this.saveData("_last_setting_cookie", settingCookie);
+            if (target) {
+                const pairs = this._parseCookiePairs(target);
+                if (pairs.length > 0) {
+                    this.saveData("_active_cookie", target);
+                    this._setCookiesOnStore(pairs);
+                    return pairs.length;
+                }
+            }
+            return 0;
+        }
+
+        if (lastSettingCookie === undefined) {
+            this.saveData("_last_setting_cookie", settingCookie);
+            if (settingCookie && settingCookie !== clearedCookieVal) {
+                const pairs = this._parseCookiePairs(settingCookie);
+                if (pairs.length > 0) {
+                    this.saveData("_active_cookie", settingCookie);
+                    this._setCookiesOnStore(pairs);
+                    return pairs.length;
+                }
+            }
+        } else if (settingCookie !== lastSettingCookie) {
+            this.saveData("_last_setting_cookie", settingCookie);
+            this.deleteData("_cleared_cookie_val");
+            if (settingCookie) {
+                const pairs = this._parseCookiePairs(settingCookie);
+                if (pairs.length > 0) {
+                    this.saveData("_active_cookie", settingCookie);
+                    this._setCookiesOnStore(pairs);
+                    return pairs.length;
+                }
+            } else {
+                this.deleteData("_active_cookie");
+                this._fallbackCookieHeader = "";
+                try {
+                    Network.deleteCookies(this.baseUrl);
+                } catch (e) {}
+                return 0;
+            }
+        }
+
+        const activeCookie = String(this.loadData("_active_cookie") || "").trim();
+        if (activeCookie) {
+            const pairs = this._parseCookiePairs(activeCookie);
+            if (pairs.length > 0) {
+                this._setCookiesOnStore(pairs);
+                return pairs.length;
+            }
+        }
+        return 0;
+    }
+
+    init() {
+        this._syncConfiguredCookies();
+    }
+
     get headers() {
-        return {
+        this._syncConfiguredCookies();
+        const h = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             "Referer": `${this.baseUrl}/`,
+        };
+        if (this._fallbackCookieHeader) {
+            h.Cookie = this._fallbackCookieHeader;
+        }
+        return h;
+    }
+
+    _isCloudflareChallenge(status, body, headers) {
+        const cfMitigated = headers && (headers["cf-mitigated"] || headers["CF-Mitigated"]);
+        if (cfMitigated && String(cfMitigated).toLowerCase().includes("challenge")) {
+            return true;
+        }
+        const text = String(body || "");
+        if (status === 403 || status === 503) {
+            if (
+                text.includes("_cf_chl_opt") ||
+                text.includes("challenge-platform") ||
+                text.includes("cf-browser-verification") ||
+                text.includes("Just a moment") ||
+                text.includes("请完成验证") ||
+                text.includes("Turnstile")
+            ) {
+                return true;
+            }
+            return status === 403;
+        }
+        return text.includes("_cf_chl_opt") || text.includes("challenge-platform/h/");
+    }
+
+    get account() {
+        return {
+            loginWithWebview: {
+                url: `${this.baseUrl}/`,
+                checkStatus: (url, title) => {
+                    const t = String(title || "");
+                    if (!url || /验证|Cloudflare|moment|challenge/i.test(t)) return false;
+                    return /\/(?:my-account|user|profile|member)(?:\/|$|\?)/i.test(String(url));
+                },
+                onLoginSuccess: () => {
+                    this.deleteData("_cleared_cookie_val");
+                    this.deleteData("_active_cookie");
+                    this.saveData("_last_setting_cookie", String(this._readSetting("cookie", "") || "").trim());
+                },
+            },
+            loginWithCookies: {
+                fields: ["Cookie（账号有封禁风险，建议仅使用小号或 Cookie；格式：name1=val1; name2=val2）"],
+                validate: async (values) => {
+                    const raw = Array.isArray(values) ? String(values[0] || "").trim() : "";
+                    const pairs = this._parseCookiePairs(raw);
+                    if (pairs.length === 0) return false;
+                    this._setCookiesOnStore(pairs);
+                    try {
+                        const res = await Network.get(`${this.baseUrl}/`, {
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                            "Referer": `${this.baseUrl}/`,
+                            "cache-time": "no",
+                            ...(this._fallbackCookieHeader ? { Cookie: this._fallbackCookieHeader } : {}),
+                        });
+                        if (res.status === 200 && !this._isCloudflareChallenge(res.status, res.body, res.headers)) {
+                            this.deleteData("_cleared_cookie_val");
+                            this.saveData("_last_setting_cookie", String(this._readSetting("cookie", "") || "").trim());
+                            this.saveData("_active_cookie", raw);
+                            return true;
+                        }
+                    } catch (e) {}
+                    this._fallbackCookieHeader = "";
+                    try {
+                        Network.deleteCookies(this.baseUrl);
+                    } catch (e) {}
+                    return false;
+                },
+            },
+            logout: () => {
+                const settingCookie = String(this._readSetting("cookie", "") || "").trim();
+                this.saveData("_cleared_cookie_val", settingCookie);
+                this.saveData("_last_setting_cookie", settingCookie);
+                this.deleteData("_active_cookie");
+                this._fallbackCookieHeader = "";
+                try {
+                    Network.deleteCookies(this.baseUrl);
+                } catch (e) {}
+            },
         };
     }
 
@@ -98,8 +321,15 @@ class Bakamh extends ComicSource {
         return "";
     }
 
-    async fetchHtml(url) {
-        const res = await Network.get(url, this.headers);
+    async fetchHtml(url, extraHeaders) {
+        const reqHeaders = extraHeaders ? { ...this.headers, ...extraHeaders } : this.headers;
+        const res = await Network.get(url, reqHeaders);
+        if (this._isCloudflareChallenge(res.status, res.body, res.headers)) {
+            if (this.isWeb) {
+                throw "Cloudflare 验证拦截（HTTP 403）：Web 端受浏览器同源与 Cookie 限制无法完成 Turnstile 校验，请改用 Android / 桌面端点击「CF Verify」或「WebView Login」过盾，或在设置「站点域名」填入可穿透代理域名。";
+            }
+            throw "Cloudflare 验证拦截（HTTP 403）：请点击「CF Verify」或「WebView Login」完成验证后再试（账号有封禁风险，建议仅使用小号或 Cookie）。";
+        }
         if (res.status !== 200) {
             throw `Invalid status code: ${res.status}`;
         }
@@ -449,19 +679,21 @@ class Bakamh extends ComicSource {
 
         loadEp: async (comicId, epId) => {
             let chapterUrl = this.resolveUrl(epId);
-            let doc = await this.fetchHtml(chapterUrl);
+            let doc = await this.fetchHtml(chapterUrl, { "cache-time": "no" });
             try {
                 if (doc.querySelector("#single-pager")) {
                     doc.dispose();
                     const sep = chapterUrl.includes("?") ? "&" : "?";
                     chapterUrl = `${chapterUrl}${sep}style=list`;
-                    doc = await this.fetchHtml(chapterUrl);
+                    doc = await this.fetchHtml(chapterUrl, { "cache-time": "no" });
                 }
 
                 const lockTitle = doc.querySelector(".mkjp-ea-lock__title");
                 if (lockTitle) {
                     const needsLogin = Boolean(doc.querySelector(".mkjp-ea-lock [data-target='#form-login']"));
-                    throw needsLogin ? "需在 WebView 中登录，账号有封禁风险" : lockTitle.text.trim();
+                    throw needsLogin
+                        ? "此章节需要登录后阅读（账号有封禁风险，建议仅使用小号或 Cookie）：请前往漫画源设置使用 WebView Login、Cookie 登录或配置登录 Cookie"
+                        : lockTitle.text.trim();
                 }
                 const warning = doc.querySelector(".mkjp-tool-warning");
                 if (warning) {
@@ -519,7 +751,7 @@ class Bakamh extends ComicSource {
                     }
                 }
                 if (images.length === 0 && doc.querySelector(".content-blocked.login-required")) {
-                    throw "此章节需要登录账号后才能阅读";
+                    throw "此章节需要登录账号后才能阅读（账号有封禁风险，建议仅使用小号或 Cookie）：请在漫画源设置中登录或配置 Cookie";
                 }
                 return { images };
             } finally {
@@ -556,6 +788,74 @@ class Bakamh extends ComicSource {
             title: "站点域名",
             type: "input",
             default: Bakamh.defaultBaseUrl,
+        },
+        cookie: {
+            title: "登录 Cookie（账号有封禁风险，建议仅使用小号或 Cookie；格式：name1=val1; name2=val2，可含 cf_clearance）",
+            type: "input",
+            default: "",
+        },
+        applyCookieAction: {
+            title: "同步并验证 Cookie（账号有封禁风险，建议仅使用小号或 Cookie）",
+            type: "callback",
+            buttonText: "同步/验证 Cookie",
+            callback: async () => {
+                const raw = String(this._readSetting("cookie", "") || "").trim();
+                let existingCookies = [];
+                try {
+                    existingCookies = (await Network.getCookies(this.baseUrl)) || [];
+                } catch (e) {}
+                if (!raw && existingCookies.length === 0 && !this.loadData("_active_cookie")) {
+                    UI.showMessage("未检测到 Cookie。账号有封禁风险，建议仅使用小号或 Cookie，或在账号管理中使用 WebView Login。");
+                    return;
+                }
+                if (raw) {
+                    const pairs = this._parseCookiePairs(raw);
+                    if (pairs.length === 0) {
+                        UI.showMessage("Cookie 格式无效，请输入 name=value; ... 格式");
+                        return;
+                    }
+                    this._syncConfiguredCookies(true);
+                } else {
+                    this._syncConfiguredCookies(true);
+                }
+                if (this.isWeb) {
+                    UI.showMessage("已保存 Cookie 配置（Web 端受 CORS 与 Turnstile 限制可能返回 403，建议改用 Android / 桌面端）");
+                    return;
+                }
+                try {
+                    const res = await Network.get(`${this.baseUrl}/`, { ...this.headers, "cache-time": "no" });
+                    if (this._isCloudflareChallenge(res.status, res.body, res.headers)) {
+                        UI.showMessage("Cookie 已同步，但当前仍被 Cloudflare 403 拦截；请附带对应 UA 的 cf_clearance 或使用「CF Verify / WebView Login」");
+                    } else if (res.status === 200) {
+                        UI.showMessage("Cookie 已同步且站点访问正常（HTTP 200）");
+                    } else {
+                        UI.showMessage(`Cookie 已同步，站点返回 HTTP ${res.status}`);
+                    }
+                } catch (e) {
+                    UI.showMessage(`同步后检测失败：${e && e.message ? e.message : String(e)}`);
+                }
+            },
+        },
+        logoutAction: {
+            title: "退出登录/清除 Cookie",
+            type: "callback",
+            buttonText: "退出登录/清除 Cookie",
+            callback: () => {
+                this.account.logout();
+                UI.showMessage("已退出登录并清除巴卡漫画本地 Cookie");
+            },
+        },
+        webNote: {
+            title: "Web 端与风险说明（账号有封禁风险，建议仅使用小号或 Cookie；Web 端遇 Cloudflare 403 请改用桌面/Android 端）",
+            type: "callback",
+            buttonText: "查看 Web/风控说明",
+            callback: () => {
+                UI.showMessage(
+                    "1. 上游风险提示：账号有封禁风险，建议仅使用小号或 Cookie。\n" +
+                    "2. Android / 桌面端如遇 Cloudflare 403，请使用「CF Verify」或「WebView Login」完成 Turnstile 验证并登录。\n" +
+                    "3. Web 端受浏览器同源与 Cookie 策略限制，无法完成 Cloudflare Turnstile 403 验证或透传手动 Cookie，遇 403 请改用桌面/Android 端或填写自建穿透反代域名。"
+                );
+            },
         },
     }
 }

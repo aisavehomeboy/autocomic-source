@@ -1,9 +1,11 @@
 class TencentComics extends ComicSource {
   name = "腾讯动漫";
   key = "tencentcomics";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/tencentcomics.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床 manhua.acimg.cn 校验防盗链（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。";
 
   static MOBILE_URL = "https://m.ac.qq.com";
   static DESKTOP_URL = "https://ac.qq.com";

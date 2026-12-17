@@ -52,51 +52,212 @@ const MHKAMI_STATUSES = [
   { label: "已完结", value: "1" },
 ];
 
+const MHKAMI_MIRRORS = [
+  "manshen.mikeno.xyz",
+  "manshen.kakeno.xyz",
+  "manshen.rasoya.xyz",
+  "manshen.ratuno.xyz",
+  "manshen.tomoya.xyz",
+  "m.mhkami.com",
+  "2cycomic.com",
+];
+
 class MHkami extends ComicSource {
   name = "漫神";
 
   key = "mhkami";
 
-  version = "1.0.0";
+  version = "1.0.1";
 
   minAppVersion = "1.0.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/mhkami.js";
 
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote =
+    "漫神全部镜像仅限特定区域 IP 访问（其余地区返回 403），且站点未开放浏览器 CORS；推荐使用 Android、桌面端或 CLI 搭配可访问地区节点，或在设置中切换可用镜像域名。";
+
+  _activeMirror = "";
+  _activeMirrorFor = "";
+  _mirrorProbePromise = null;
+  _mirrorProbePreferred = "";
+
   settings = {
     domains: {
-      title: "域名",
+      title: "镜像域名选择",
       type: "select",
-      options: [
-        { value: "manshen.mikeno.xyz" },
-        { value: "manshen.kakeno.xyz" },
-        { value: "manshen.rasoya.xyz" },
-        { value: "manshen.ratuno.xyz" },
-        { value: "manshen.tomoya.xyz" },
-        { value: "m.mhkami.com" },
-        { value: "2cycomic.com" },
-      ],
+      options: MHKAMI_MIRRORS.map((value) => ({ value })),
       default: "manshen.mikeno.xyz",
+    },
+    customDomain: {
+      title: "自定义镜像域名（优先于上方选择，留空则使用下拉镜像）",
+      type: "input",
+      default: "",
+    },
+    checkMirrors: {
+      title: "检测全部镜像连通性",
+      type: "callback",
+      buttonText: "检测可用镜像",
+      callback: () => this.probeAllMirrors(true),
     },
   };
 
-  get domain() {
+  _normalizeHost(raw) {
+    return String(raw || "")
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/.*$/, "");
+  }
+
+  get configuredDomain() {
     try {
-      const val = this.loadSetting("domains");
-      if (val && String(val).trim()) return String(val).trim();
-    } catch (e) {}
+      const custom = this._normalizeHost(this.loadSetting("customDomain"));
+      if (custom) return custom;
+    } catch (_) {}
+    try {
+      const val = this._normalizeHost(this.loadSetting("domains"));
+      if (val) return val;
+    } catch (_) {}
     return "manshen.mikeno.xyz";
+  }
+
+  get domain() {
+    const preferred = this.configuredDomain;
+    if (this._activeMirror && this._activeMirrorFor === preferred) {
+      return this._activeMirror;
+    }
+    return preferred;
   }
 
   get baseUrl() {
     return `https://${this.domain}`;
   }
 
-  get headers() {
+  _headersForBase(base) {
     return {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      Referer: `${this.baseUrl}/`,
+      Referer: `${base}/`,
     };
+  }
+
+  get headers() {
+    return this._headersForBase(this.baseUrl);
+  }
+
+  _isRegionDeniedResponse(res) {
+    if (!res) return false;
+    if (Number(res.status) === 403) return true;
+    const body = String(res.body || "");
+    return body.includes("The region has been denied") || body.includes("当前区域禁止访问");
+  }
+
+  _mirrorCandidates(preferred) {
+    const seen = new Set();
+    const list = [];
+    for (const host of [preferred, ...MHKAMI_MIRRORS]) {
+      const h = this._normalizeHost(host);
+      if (h && !seen.has(h)) {
+        seen.add(h);
+        list.push(h);
+      }
+    }
+    return list;
+  }
+
+  async probeAllMirrors(showMessage) {
+    const preferred = this.configuredDomain;
+    const candidates = this._mirrorCandidates(preferred);
+    const results = await Promise.all(
+      candidates.map(async (host) => {
+        const base = `https://${host}`;
+        try {
+          const res = await Network.get(`${base}/`, this._headersForBase(base));
+          return {
+            host,
+            status: Number(res.status || 0),
+            regionDenied: this._isRegionDeniedResponse(res),
+          };
+        } catch (err) {
+          return {
+            host,
+            status: 0,
+            regionDenied: false,
+            error: String(err || ""),
+          };
+        }
+      })
+    );
+
+    const live = results.find((r) => r.status === 200 && !r.regionDenied);
+    if (live) {
+      this._activeMirror = live.host;
+      this._activeMirrorFor = preferred;
+      if (showMessage) {
+        UI.showMessage(`检测到可用镜像：${live.host}（共测试 ${results.length} 个镜像）`);
+      }
+      return live.host;
+    }
+
+    if (showMessage) {
+      const has403 = results.some((r) => r.regionDenied || r.status === 403);
+      if (has403) {
+        UI.showMessage("全部镜像均返回地区访问受限 (403)，请切换至可访问节点/代理并在源设置中切换镜像域名");
+      } else {
+        UI.showMessage("全部镜像均无法连接，请检查网络节点或填写自定义可用镜像域名");
+      }
+    }
+    return null;
+  }
+
+  async _findWorkingMirror(preferred) {
+    if (this._mirrorProbePromise && this._mirrorProbePreferred === preferred) {
+      return this._mirrorProbePromise;
+    }
+    this._mirrorProbePreferred = preferred;
+    this._mirrorProbePromise = this.probeAllMirrors(false).finally(() => {
+      this._mirrorProbePromise = null;
+    });
+    return this._mirrorProbePromise;
+  }
+
+  async _requestWithMirrorFallback(method, path, extraHeaders, body) {
+    const preferred = this.configuredDomain;
+    const base = this.baseUrl;
+    const targetUrl = `${base}${path}`;
+    const reqHeaders = {
+      ...this._headersForBase(base),
+      ...(extraHeaders || {}),
+    };
+    const res =
+      method === "POST"
+        ? await Network.post(targetUrl, reqHeaders, body)
+        : await Network.get(targetUrl, reqHeaders);
+
+    if (res.status === 200 && !this._isRegionDeniedResponse(res)) {
+      return res;
+    }
+
+    if (this._isRegionDeniedResponse(res)) {
+      const working = await this._findWorkingMirror(preferred);
+      if (working && `https://${working}` !== base) {
+        const retryBase = `https://${working}`;
+        const retryHeaders = {
+          ...this._headersForBase(retryBase),
+          ...(extraHeaders || {}),
+        };
+        const retryRes =
+          method === "POST"
+            ? await Network.post(`${retryBase}${path}`, retryHeaders, body)
+            : await Network.get(`${retryBase}${path}`, retryHeaders);
+        if (retryRes.status === 200 && !this._isRegionDeniedResponse(retryRes)) {
+          return retryRes;
+        }
+      }
+      throw "全部镜像均返回地区访问受限 (403)，请切换至可访问节点/代理并在源设置中切换镜像域名";
+    }
+
+    throw `HTTP ${res.status} 请求失败 (${targetUrl})`;
   }
 
   parseDtoComic(item) {
@@ -112,16 +273,15 @@ class MHkami extends ComicSource {
 
   async fetchList(area, tags, full, page) {
     const body = `area=${encodeURIComponent(area)}&tags=${encodeURIComponent(tags)}&full=${encodeURIComponent(full)}&page=${encodeURIComponent(String(page || 1))}`;
-    const res = await Network.post(
-      `${this.baseUrl}/api/comic/index/lists`,
+    const res = await this._requestWithMirrorFallback(
+      "POST",
+      "/api/comic/index/lists",
       {
-        ...this.headers,
         "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
         "X-Requested-With": "XMLHttpRequest",
       },
       body
     );
-    if (res.status !== 200) throw `Invalid status code: ${res.status}`;
     const json = JSON.parse(res.body);
     const list = Array.isArray(json.data) ? json.data : [];
     return {
@@ -131,8 +291,13 @@ class MHkami extends ComicSource {
   }
 
   async fetchUpdateDay(day) {
-    const res = await Network.get(`${this.baseUrl}/update/${day}.html`, this.headers);
-    if (res.status !== 200) return [];
+    let res;
+    try {
+      res = await this._requestWithMirrorFallback("GET", `/update/${day}.html`);
+    } catch (err) {
+      if (String(err || "").includes("403")) throw err;
+      return [];
+    }
     const doc = new HtmlDocument(res.body);
     try {
       const comics = [];
@@ -259,16 +424,15 @@ class MHkami extends ComicSource {
   search = {
     load: async (keyword, options, page) => {
       const q = String(keyword || "").trim();
-      const res = await Network.post(
-        `${this.baseUrl}/api/front/index/search`,
+      const res = await this._requestWithMirrorFallback(
+        "POST",
+        "/api/front/index/search",
         {
-          ...this.headers,
           "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
           "X-Requested-With": "XMLHttpRequest",
         },
         `key=${encodeURIComponent(q)}&page=${encodeURIComponent(String(page || 1))}`
       );
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
       const json = JSON.parse(res.body);
       const list = Array.isArray(json.data) ? json.data : [];
       return {
@@ -281,9 +445,9 @@ class MHkami extends ComicSource {
   comic = {
     loadInfo: async (id) => {
       const cleanId = String(id).replace(/^https?:\/\/[^\/]+/i, "").replace(/^\/book\//, "").replace(/^\/+|\/+$/g, "");
-      const detailUrl = `${this.baseUrl}/book/${cleanId}`;
-      const res = await Network.get(detailUrl, this.headers);
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
+      const detailPath = `/book/${cleanId}`;
+      const res = await this._requestWithMirrorFallback("GET", detailPath);
+      const detailUrl = `${this.baseUrl}${detailPath}`;
       const doc = new HtmlDocument(res.body);
       try {
         const titleEl = doc.querySelector("#js_comic-title");
@@ -333,11 +497,7 @@ class MHkami extends ComicSource {
 
     loadEp: async (comicId, epId) => {
       const chPath = String(epId).startsWith("/") ? epId : `/${epId}`;
-      const res = await Network.get(`${this.baseUrl}${chPath}`, {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        Referer: `${this.baseUrl}/`,
-      });
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
+      const res = await this._requestWithMirrorFallback("GET", chPath);
       const doc = new HtmlDocument(res.body);
       try {
         const images = [];

@@ -4,11 +4,15 @@ class Roumanwu extends ComicSource {
 
     key = "roumanwu"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/roumanwu.js"
+
+    recommendedPlatforms = ["android", "desktop", "cli"]
+
+    webNote = "章节图床在 Web 公共代理/跨站下不稳定，推荐使用 Android、桌面端或 CLI 阅读。"
 
     static defaultBaseUrl = "https://rouman5.com"
 

@@ -23,11 +23,15 @@ class Utifa extends ComicSource {
 
   key = "utifa";
 
-  version = "1.0.0";
+  version = "1.0.1";
 
   minAppVersion = "1.0.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/utifa.js";
+
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote = "图片流接口在 Web 公共中继易超 15 秒超时，推荐使用 Android、桌面端或 CLI 阅读。";
 
   settings = {
     domains: {

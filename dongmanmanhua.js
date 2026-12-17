@@ -1,9 +1,11 @@
 class DongmanManhua extends ComicSource {
   name = "咚漫漫画";
   key = "dongmanmanhua";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/dongmanmanhua.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。";
 
   static BASE_URL = "https://www.dongmanmanhua.cn";
   static DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];

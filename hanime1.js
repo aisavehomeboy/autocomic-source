@@ -2,17 +2,174 @@
 class Hanime1 extends ComicSource {
   name = "Hanime1.me";
   key = "hanime1";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/hanime1.js";
 
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote =
+    "hanimeone.me 常对 Web 公共 CORS 中继（如 proxy.corsfix.com）返回 Cloudflare 403 拦截，且浏览器端无法使用内置验证；推荐使用 Android、桌面端或 CLI 客户端直连或通过内置浏览器验证。";
+
   settings = {
     domains: {
-      title: "主域名",
+      title: "主域名（默认 hanimeone.me）",
       type: "input",
       default: "hanimeone.me",
     },
+    checkConnection: {
+      title: "检测站点连通性",
+      type: "callback",
+      buttonText: "立即检测",
+      callback: async () => {
+        try {
+          const doc = await this.fetchHtml(this.comicHomepage);
+          doc.dispose();
+          UI.showMessage(`连接正常：${this.comicHomepage}`);
+        } catch (err) {
+          UI.showMessage(String(err));
+        }
+      },
+    },
   };
+
+  get isWeb() {
+    try {
+      return typeof APP !== "undefined" && APP && APP.platform === "web";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  get host() {
+    return this.baseUrl.replace(/^https?:\/\//i, "").split("/")[0];
+  }
+
+  _getHeader(headers, name) {
+    if (!headers || typeof headers !== "object") return "";
+    const target = String(name || "").toLowerCase();
+    for (const k of Object.keys(headers)) {
+      if (String(k).toLowerCase() === target) {
+        return String(headers[k] || "");
+      }
+    }
+    return "";
+  }
+
+  _isCfChallengeResponse(res) {
+    if (!res) return false;
+    const cfMitigated = this._getHeader(res.headers, "cf-mitigated").toLowerCase();
+    if (cfMitigated.includes("challenge")) return true;
+    const status = Number(res.status || 0);
+    if (status !== 202 && status !== 403 && status !== 429 && status !== 503) return false;
+    const body = String(res.body || "").toLowerCase();
+    return (
+      body.includes("_cf_chl_opt") ||
+      body.includes("challenge-platform/h/") ||
+      body.includes("cf-browser-verification") ||
+      (body.includes("just a moment") && body.includes("cloudflare"))
+    );
+  }
+
+  _isCfBlockResponse(res) {
+    if (!res || Number(res.status) !== 403) return false;
+    const body = String(res.body || "");
+    return (
+      body.includes("Sorry, you have been blocked") ||
+      body.includes("Attention Required!") ||
+      body.includes("cf-error") ||
+      this._getHeader(res.headers, "server").toLowerCase().includes("cloudflare")
+    );
+  }
+
+  _isWebCorsRelayResponse(res) {
+    if (this.isWeb) return true;
+    const server = this._getHeader(res && res.headers, "server").toLowerCase();
+    return server.includes("bunnycdn") || server.includes("corsfix") || Boolean(this._getHeader(res && res.headers, "x-corsfix"));
+  }
+
+  async fetchHtml(url) {
+    const res = await Network.get(url, this.headers);
+    if (this._isCfChallengeResponse(res)) {
+      if (this.isWeb) {
+        throw `Cloudflare 验证拦截 (${url})：Web 端浏览器无法弹出内置验证窗口，请在漫画源「登录 → Cookie」导入 cf_clearance，或改用 Android / 桌面端 / CLI 客户端。`;
+      }
+      throw `Cloudflare 人机验证拦截 (${url})：请通过验证弹窗完成验证，或在漫画源「登录」中打开内置浏览器完成 Cloudflare 验证后重试。`;
+    }
+    if (res.status === 403) {
+      if (this._isWebCorsRelayResponse(res)) {
+        throw `HTTP 403 访问被拒绝：Web 端公共 CORS 中继（如 proxy.corsfix.com）常被 hanimeone.me Cloudflare 防护拦截，请改用 Android / 桌面端 / CLI 客户端直连访问。`;
+      }
+      if (this._isCfBlockResponse(res)) {
+        throw `HTTP 403 访问被拦截 (${url})：Cloudflare 拒绝了当前出口 IP 或域名。请确认设置中的「主域名」为 hanimeone.me、切换网络节点/代理，或在源「登录」中使用内置浏览器验证。`;
+      }
+      throw `HTTP 403 访问被拒绝 (${url})：请检查域名配置、网络节点或登录验证状态。`;
+    }
+    if (res.status !== 200) {
+      throw `HTTP ${res.status} 请求失败 (${url})`;
+    }
+    return new HtmlDocument(res.body);
+  }
+
+  account = (() => {
+    const self = this;
+    return {
+      loginWithWebview: {
+        get url() {
+          return self.comicHomepage;
+        },
+        checkStatus: (url, title) => {
+          const t = String(title || "");
+          if (
+            t.includes("Just a moment") ||
+            t.includes("Attention Required") ||
+            t.includes("Cloudflare")
+          ) {
+            return false;
+          }
+          const u = String(url || "");
+          return /^https?:\/\//i.test(u) && u.includes(self.host);
+        },
+        onLoginSuccess: async () => {
+          try {
+            const cookies = await Network.getCookies(self.baseUrl);
+            if (Array.isArray(cookies) && cookies.some((c) => c && c.name === "cf_clearance")) {
+              self.saveData("has_cf_clearance", true);
+            }
+          } catch (_) {}
+        },
+      },
+      loginWithCookies: {
+        fields: ["cf_clearance"],
+        validate: async (values) => {
+          const token = values && values[0] ? String(values[0]).trim() : "";
+          if (!token) return false;
+          Network.setCookies(self.baseUrl, [
+            new Cookie({
+              name: "cf_clearance",
+              value: token,
+              domain: self.host,
+              path: "/",
+            }),
+          ]);
+          const res = await Network.get(self.comicHomepage, self.headers);
+          if (res.status !== 200 || self._isCfChallengeResponse(res) || self._isCfBlockResponse(res)) {
+            return false;
+          }
+          self.saveData("has_cf_clearance", true);
+          return true;
+        },
+      },
+      logout: () => {
+        try {
+          Network.deleteCookies(self.baseUrl);
+        } catch (_) {}
+        try {
+          self.deleteData("has_cf_clearance");
+        } catch (_) {}
+      },
+    };
+  })();
 
   get baseUrl() {
     let domain = "hanimeone.me";
@@ -122,9 +279,7 @@ class Hanime1 extends ComicSource {
       title: "發燒漫畫",
       type: "multiPageComicList",
       load: async (page) => {
-        const res = await Network.get(this.comicHomepage, this.headers);
-        if (res.status !== 200) throw `Invalid status code: ${res.status}`;
-        const doc = new HtmlDocument(res.body);
+        const doc = await this.fetchHtml(this.comicHomepage);
         try {
           return {
             comics: this.collectSectionComics(doc, "發燒漫畫"),
@@ -140,9 +295,7 @@ class Hanime1 extends ComicSource {
       type: "multiPageComicList",
       load: async (page) => {
         const p = Math.max(1, Number(page || 1));
-        const res = await Network.get(`${this.comicHomepage}?page=${p}`, this.headers);
-        if (res.status !== 200) throw `Invalid status code: ${res.status}`;
-        const doc = new HtmlDocument(res.body);
+        const doc = await this.fetchHtml(`${this.comicHomepage}?page=${p}`);
         try {
           const comics = this.collectSectionComics(doc, "最新上傳");
           const hasNext = doc.querySelector("ul.pagination a[rel='next']") !== null;
@@ -175,9 +328,7 @@ class Hanime1 extends ComicSource {
     const p = Math.max(1, Number(page || 1));
     let url = `${this.comicHomepage}/search?query=${encodeURIComponent(query)}&page=${p}`;
     if (sort) url += `&sort=${encodeURIComponent(sort)}`;
-    const res = await Network.get(url, this.headers);
-    if (res.status !== 200) throw `Invalid status code: ${res.status}`;
-    const doc = new HtmlDocument(res.body);
+    const doc = await this.fetchHtml(url);
     try {
       const comics = [];
       const topRow = doc.querySelector("div#comics-search-tag-top-row");
@@ -232,9 +383,7 @@ class Hanime1 extends ComicSource {
     loadInfo: async (id) => {
       const path = this.toPath(id);
       const requestUrl = this.resolveUrl(path);
-      const res = await Network.get(requestUrl, this.headers);
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
-      const doc = new HtmlDocument(res.body);
+      const doc = await this.fetchHtml(requestUrl);
       try {
         const h3 = doc.querySelector("h3.title.comics-metadata-top-row");
         const brief = h3 ? h3.parent : null;
@@ -329,14 +478,12 @@ class Hanime1 extends ComicSource {
     loadEp: async (comicId, epId) => {
       const epPath = this.toPath(epId || `${this.toPath(comicId)}/1`);
       const epUrl = this.resolveUrl(epPath);
-      const res = await Network.get(epUrl, this.headers);
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
+      const doc = await this.fetchHtml(epUrl);
 
       let dataExtension = "";
       let dataPrefix = "";
       let pageSize = 0;
 
-      const doc = new HtmlDocument(res.body);
       try {
         const currentImg = doc.querySelector("img#current-page-image");
         if (currentImg) {

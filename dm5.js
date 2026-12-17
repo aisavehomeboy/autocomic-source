@@ -2,9 +2,11 @@
 class Dm5 extends ComicSource {
   name = "动漫屋";
   key = "dm5";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/dm5.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。";
 
   static defaultRelay = "https://proxy.corsfix.com/?";
   static fallbackRelays = [

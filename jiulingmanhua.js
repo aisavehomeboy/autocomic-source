@@ -2,9 +2,11 @@
 class JiulingManhua extends ComicSource {
   name = "90漫画网";
   key = "jiulingmanhua";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/jiulingmanhua.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床下发 Cross-Origin-Resource-Policy: same-origin，Web 端无法跨域展示图片，推荐使用 Android、桌面端或 CLI。";
 
   static defaultRelay = "https://proxy.corsfix.com/?";
   static fallbackRelays = [

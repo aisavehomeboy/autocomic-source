@@ -3,9 +3,11 @@
 class BilibiliManga extends ComicSource {
   name = "哔哩哔哩漫画";
   key = "bilibilimanga";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.6.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/bilibilimanga.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "Web 端无法透传哔哩哔哩漫画接口校验所需的 buvid Cookie（公共代理下触发 code 99 拦截），推荐使用 Android、桌面端或 CLI。";
 
   static BASE_URL = "https://manga.bilibili.com";
   static BUVI_URL = "https://api.bilibili.com/x/frontend/finger/spi";
@@ -476,6 +478,11 @@ class BilibiliManga extends ComicSource {
     }
     const json = JSON.parse(res.body);
     if (json.code !== 0) {
+      if (json.code === 99) {
+        throw new Error(
+          `${json.msg || "请求失败"}（哔哩哔哩漫画接口校验 buvid Cookie，Web 端公共代理无法透传 Cookie 时会触发 code 99，推荐使用 Android、桌面端或 CLI）`
+        );
+      }
       throw new Error(json.msg || `Bilibili API error ${json.code}`);
     }
     if (json.bytesData) {

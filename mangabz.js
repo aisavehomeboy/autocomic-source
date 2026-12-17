@@ -4,11 +4,15 @@ class Mangabz extends ComicSource {
 
     key = "mangabz"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/mangabz.js"
+
+    recommendedPlatforms = ["android", "desktop", "cli"]
+
+    webNote = "章节接口 chapterimage.ashx 与图床 image.mangabz.com 严格校验 Referer（Web 端无法透传时返回空响应或 403），推荐使用 Android、桌面端或 CLI 阅读。"
 
     static MIRRORS = {
         "https://mangabz.com": { domain: "mangabz.com", urlSuffix: "bz/", langCookie: "mangabz_lang" },
@@ -483,7 +487,11 @@ class Mangabz extends ComicSource {
                 if (res.status !== 200) {
                     throw `Invalid status code: ${res.status}`;
                 }
-                const script = this.unpackPacker(res.body);
+                const rawBody = String(res.body || "");
+                if (!rawBody.trim()) {
+                    throw "章节图片接口返回空响应（chapterimage.ashx 严格校验 Referer，Web 端受限时请使用 Android、桌面端或 CLI）";
+                }
+                const script = this.unpackPacker(rawBody);
                 const pixStart = script.indexOf('pix="');
                 if (pixStart === -1) {
                     throw "无法解析章节图片前缀";

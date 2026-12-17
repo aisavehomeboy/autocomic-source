@@ -1,7 +1,7 @@
 class NoyAcg extends ComicSource {
   name = "NoyAcg";
   key = "noyacg";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/noyacg.js";
 
@@ -12,6 +12,8 @@ class NoyAcg extends ComicSource {
     "https://api.noy.asia",
   ];
   static LISTING_PAGE_SIZE = 20;
+
+  _fallbackCookieHeader = "";
 
   settings = {
     domain: {
@@ -44,7 +46,88 @@ class NoyAcg extends ComicSource {
       ],
       default: "both",
     },
+    cookie: {
+      title: "登录 Cookie / 会话凭证（可选，支持 key=val; ... 格式，保存后自动同步至多镜像域名）",
+      type: "input",
+      default: "",
+    },
+    loginAction: {
+      title: "账号登录 / 同步 Cookie 至全部镜像域名",
+      type: "callback",
+      buttonText: "登录/同步 Cookie",
+      callback: async () => {
+        try {
+          const rawCookie = this.setting("cookie", "").trim();
+          if (rawCookie) {
+            const pairs = this.parseCookiePairs(rawCookie);
+            if (pairs.length === 0) {
+              UI.showMessage("Cookie 格式无效，请输入 key=val; ... 格式");
+              return;
+            }
+            this.syncConfiguredCookies(true);
+            await this.syncSessionCookies(null, rawCookie);
+            const active = await this.verifySessionActive().catch(() => false);
+            UI.showMessage(
+              active
+                ? "Cookie 已同步至全部镜像域名，会话验证有效"
+                : "Cookie 已同步至全部镜像域名，但当前会话未通过登录校验（请确认凭证未过期）"
+            );
+            return;
+          }
+
+          const firstInput = await UI.showInputDialog(
+            "NoyAcg 登录 - 请输入账号（或直接粘贴完整 Cookie：key=val; ...）",
+            (v) => (v && String(v).trim() ? null : "输入不能为空")
+          );
+          if (firstInput == null) return;
+          const trimmed = String(firstInput).trim();
+          if (!trimmed) return;
+
+          if (/^cookie\s*:/i.test(trimmed) || (trimmed.includes("=") && trimmed.includes(";"))) {
+            const pairs = this.parseCookiePairs(trimmed);
+            if (pairs.length === 0) {
+              UI.showMessage("Cookie 格式无效，请输入 key=val; ... 格式");
+              return;
+            }
+            this.deleteData("_cleared_cookie_val");
+            this.saveData("_active_cookie", trimmed);
+            await this.syncSessionCookies(null, trimmed);
+            const active = await this.verifySessionActive().catch(() => false);
+            UI.showMessage(
+              active
+                ? "Cookie 已同步至全部镜像域名，会话验证有效"
+                : "Cookie 已同步至全部镜像域名，但当前会话未通过登录校验"
+            );
+            return;
+          }
+
+          const password = await UI.showInputDialog(
+            "NoyAcg 登录 - 请输入密码",
+            (v) => (v ? null : "密码不能为空")
+          );
+          if (password == null || !password) return;
+          await this.account.login(trimmed, password);
+          this.saveData("account", [trimmed, password]);
+          UI.showMessage("NoyAcg 登录成功，已同步会话 Cookie 至全部镜像域名");
+        } catch (e) {
+          UI.showMessage(`操作失败: ${e && e.message ? e.message : String(e)}`);
+        }
+      },
+    },
+    logoutAction: {
+      title: "退出登录并清除全部镜像域名的 Cookie",
+      type: "callback",
+      buttonText: "退出登录/清除 Cookie",
+      callback: () => {
+        this.account.logout();
+        UI.showMessage("已退出登录并清除 NoyAcg 全部镜像 Cookie");
+      },
+    },
   };
+
+  init() {
+    this.syncConfiguredCookies();
+  }
 
   setting(key, fallback) {
     try {
@@ -69,10 +152,15 @@ class NoyAcg extends ComicSource {
   }
 
   get commonHeaders() {
-    return {
+    this.syncConfiguredCookies();
+    const h = {
       "User-Agent": "NoyAcg/3.0",
       "allow-adult": this.allowAdult,
     };
+    if (this._fallbackCookieHeader) {
+      h.Cookie = this._fallbackCookieHeader;
+    }
+    return h;
   }
 
   extractHost(url) {
@@ -80,47 +168,210 @@ class NoyAcg extends ComicSource {
     return match ? match[1].toLowerCase() : "";
   }
 
-  parseSetCookiePairs(setCookieHeader) {
-    if (!setCookieHeader) return [];
-    const items = [];
-    const parts = String(setCookieHeader).split(/,\s*(?=[A-Za-z0-9_!#$%&'*+.^`|~-]+=)/);
-    for (const part of parts) {
-      const firstSeg = part.split(";")[0];
-      if (!firstSeg) continue;
-      const eqIdx = firstSeg.indexOf("=");
+  _mirrorTargets() {
+    const set = new Set([NoyAcg.WEB_BASE_URL, ...NoyAcg.MIRRORS, this.baseUrl, this.imgBaseUrl]);
+    for (const mirror of NoyAcg.MIRRORS) {
+      set.add(mirror.replace("api", "img"));
+    }
+    return Array.from(set);
+  }
+
+  parseCookiePairs(rawCookie) {
+    if (!rawCookie) return [];
+    let raw = String(rawCookie).trim();
+    if (!raw) return [];
+    if (/^cookie\s*:/i.test(raw)) {
+      raw = raw.replace(/^cookie\s*:/i, "").trim();
+    }
+    const skipAttrs = {
+      path: true,
+      domain: true,
+      expires: true,
+      "max-age": true,
+      samesite: true,
+      secure: true,
+      httponly: true,
+    };
+    const byName = new Map();
+    for (const part of raw.split(/[;\r\n]+/)) {
+      const seg = part.trim();
+      if (!seg) continue;
+      const eqIdx = seg.indexOf("=");
       if (eqIdx <= 0) continue;
-      const name = firstSeg.slice(0, eqIdx).trim();
-      const value = firstSeg.slice(eqIdx + 1).trim();
-      if (name) items.push({ name, value });
+      const name = seg.slice(0, eqIdx).trim();
+      const value = seg.slice(eqIdx + 1).trim();
+      if (!name || skipAttrs[name.toLowerCase()]) continue;
+      byName.set(name, value);
+    }
+    const items = [];
+    for (const [name, value] of byName.entries()) {
+      items.push({ name, value });
     }
     return items;
   }
 
-  async syncSessionCookies(setCookieHeader) {
+  _setCookiesAcrossMirrors(cookieEntries) {
+    if (!Array.isArray(cookieEntries) || cookieEntries.length === 0) {
+      this._fallbackCookieHeader = "";
+      return true;
+    }
+    let anyFailed = false;
+    for (const targetUrl of this._mirrorTargets()) {
+      const host = this.extractHost(targetUrl);
+      if (!host) continue;
+      const cookies = cookieEntries.map(
+        (item) => new Cookie({ name: item.name, value: item.value, domain: host })
+      );
+      try {
+        Network.setCookies(targetUrl, cookies);
+      } catch (e) {
+        anyFailed = true;
+      }
+    }
+    if (anyFailed) {
+      this._fallbackCookieHeader = cookieEntries
+        .map((item) => `${item.name}=${item.value}`)
+        .join("; ");
+      return false;
+    }
+    this._fallbackCookieHeader = "";
+    return true;
+  }
+
+  syncConfiguredCookies(force = false) {
+    const settingCookie = this.setting("cookie", "").trim();
+    const lastSettingCookie = this.loadData("_last_setting_cookie");
+    const clearedCookieVal = this.loadData("_cleared_cookie_val");
+
+    if (force) {
+      const target = settingCookie || String(this.loadData("_active_cookie") || "").trim();
+      this.deleteData("_cleared_cookie_val");
+      this.saveData("_last_setting_cookie", settingCookie);
+      if (target) {
+        const pairs = this.parseCookiePairs(target);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", target);
+          this._setCookiesAcrossMirrors(pairs);
+          return pairs.length;
+        }
+      }
+      return 0;
+    }
+
+    if (lastSettingCookie === undefined) {
+      this.saveData("_last_setting_cookie", settingCookie);
+      if (settingCookie && settingCookie !== clearedCookieVal) {
+        const pairs = this.parseCookiePairs(settingCookie);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", settingCookie);
+          this._setCookiesAcrossMirrors(pairs);
+          return pairs.length;
+        }
+      }
+    } else if (settingCookie !== lastSettingCookie) {
+      this.saveData("_last_setting_cookie", settingCookie);
+      this.deleteData("_cleared_cookie_val");
+      if (settingCookie) {
+        const pairs = this.parseCookiePairs(settingCookie);
+        if (pairs.length > 0) {
+          this.saveData("_active_cookie", settingCookie);
+          this._setCookiesAcrossMirrors(pairs);
+          return pairs.length;
+        }
+      } else {
+        this.deleteData("_active_cookie");
+        this._fallbackCookieHeader = "";
+        for (const targetUrl of this._mirrorTargets()) {
+          try {
+            Network.deleteCookies(targetUrl);
+          } catch (e) {}
+        }
+        return 0;
+      }
+    }
+
+    const activeCookie = String(this.loadData("_active_cookie") || "").trim();
+    if (activeCookie) {
+      const pairs = this.parseCookiePairs(activeCookie);
+      if (pairs.length > 0) {
+        this._setCookiesAcrossMirrors(pairs);
+        return pairs.length;
+      }
+    }
+    return 0;
+  }
+
+  parseSetCookiePairs(setCookieHeader) {
+    if (!setCookieHeader) return [];
+    const rawList = Array.isArray(setCookieHeader) ? setCookieHeader : [String(setCookieHeader)];
+    const items = [];
+    for (const rawHeader of rawList) {
+      const parts = String(rawHeader).split(/,\s*(?=[A-Za-z0-9_!#$%&'*+.^`|~-]+=)/);
+      for (const part of parts) {
+        const firstSeg = part.split(";")[0];
+        if (!firstSeg) continue;
+        const eqIdx = firstSeg.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const name = firstSeg.slice(0, eqIdx).trim();
+        const value = firstSeg.slice(eqIdx + 1).trim();
+        if (name) items.push({ name, value });
+      }
+    }
+    return items;
+  }
+
+  async syncSessionCookies(setCookieHeader, extraCookieRaw) {
     const cookieMap = new Map();
+    const readUrls = [NoyAcg.WEB_BASE_URL, this.baseUrl];
+    for (const targetUrl of readUrls) {
+      try {
+        const stored = await Network.getCookies(targetUrl);
+        for (const c of stored || []) {
+          if (c && c.name) cookieMap.set(c.name, c.value || "");
+        }
+      } catch (e) {
+        // ignore cookie read errors
+      }
+    }
     for (const item of this.parseSetCookiePairs(setCookieHeader)) {
       cookieMap.set(item.name, item.value);
     }
-    try {
-      const stored = await Network.getCookies(NoyAcg.WEB_BASE_URL);
-      for (const c of stored || []) {
-        if (c && c.name) cookieMap.set(c.name, c.value || "");
+    const manualRaw =
+      extraCookieRaw !== undefined
+        ? extraCookieRaw
+        : String(this.loadData("_active_cookie") || "").trim();
+    if (manualRaw) {
+      for (const item of this.parseCookiePairs(manualRaw)) {
+        cookieMap.set(item.name, item.value);
       }
-    } catch (e) {
-      // ignore cookie read errors
     }
     if (cookieMap.size === 0) return;
 
-    const targets = [NoyAcg.WEB_BASE_URL, ...NoyAcg.MIRRORS];
-    for (const targetUrl of targets) {
-      const host = this.extractHost(targetUrl);
-      if (!host) continue;
-      const cookies = [];
-      for (const [name, value] of cookieMap.entries()) {
-        cookies.push(new Cookie({ name, value, domain: host }));
-      }
-      Network.setCookies(targetUrl, cookies);
+    const entries = [];
+    for (const [name, value] of cookieMap.entries()) {
+      entries.push({ name, value });
     }
+    this._setCookiesAcrossMirrors(entries);
+  }
+
+  async verifySessionActive(skipSync = false) {
+    if (!skipSync) {
+      this.syncConfiguredCookies();
+    }
+    const headers = {
+      "User-Agent": "NoyAcg/3.0",
+      "allow-adult": this.allowAdult,
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...(this._fallbackCookieHeader ? { Cookie: this._fallbackCookieHeader } : {}),
+    };
+    const res = await Network.post(
+      `${this.baseUrl}/api/readLeaderboard`,
+      headers,
+      "type=day&page=1"
+    );
+    if (res.status !== 200) return false;
+    const json = JSON.parse(String(res.body || "{}"));
+    return Boolean(json && json.status !== "login");
   }
 
   async performApiRequest(method, path, formObj) {
@@ -160,7 +411,7 @@ class NoyAcg extends ComicSource {
           throw "登录失败，请检查账号与密码";
         }
       } else {
-        throw "请在账号管理中登录，或使用 WebView 登录";
+        throw "请在「账号管理」或「漫画源设置」中登录、填写 Cookie 或使用 WebView 登录";
       }
     }
     return json;
@@ -278,6 +529,9 @@ class NoyAcg extends ComicSource {
       if (json.status === "danger") {
         throw "账号或密码包含不允许的字符";
       }
+      this.deleteData("_cleared_cookie_val");
+      this.deleteData("_active_cookie");
+      this.saveData("_last_setting_cookie", this.setting("cookie", "").trim());
       await this.syncSessionCookies(res.headers && res.headers["set-cookie"]);
       return "ok";
     },
@@ -288,14 +542,50 @@ class NoyAcg extends ComicSource {
         return url.indexOf("noymanga.com") !== -1 && url.indexOf("/user") !== -1;
       },
       onLoginSuccess: async () => {
+        this.deleteData("_cleared_cookie_val");
+        this.deleteData("_active_cookie");
+        this.saveData("_last_setting_cookie", this.setting("cookie", "").trim());
         await this.syncSessionCookies(null);
       },
     },
 
+    loginWithCookies: {
+      fields: ["Cookie (如: key1=val1; key2=val2)"],
+      validate: async (values) => {
+        const raw = Array.isArray(values) ? String(values[0] || "").trim() : "";
+        const pairs = this.parseCookiePairs(raw);
+        if (pairs.length === 0) return false;
+        this._setCookiesAcrossMirrors(pairs);
+        try {
+          const ok = await this.verifySessionActive(true);
+          if (ok) {
+            this.deleteData("_cleared_cookie_val");
+            this.saveData("_last_setting_cookie", this.setting("cookie", "").trim());
+            this.saveData("_active_cookie", raw);
+            return true;
+          }
+        } catch (e) {}
+        this._fallbackCookieHeader = "";
+        for (const targetUrl of this._mirrorTargets()) {
+          try {
+            Network.deleteCookies(targetUrl);
+          } catch (e) {}
+        }
+        return false;
+      },
+    },
+
     logout: () => {
-      Network.deleteCookies(NoyAcg.WEB_BASE_URL);
-      for (const mirror of NoyAcg.MIRRORS) {
-        Network.deleteCookies(mirror);
+      const settingCookie = this.setting("cookie", "").trim();
+      this.saveData("_cleared_cookie_val", settingCookie);
+      this.saveData("_last_setting_cookie", settingCookie);
+      this.deleteData("_active_cookie");
+      this.deleteData("account");
+      this._fallbackCookieHeader = "";
+      for (const targetUrl of this._mirrorTargets()) {
+        try {
+          Network.deleteCookies(targetUrl);
+        } catch (e) {}
       }
     },
 

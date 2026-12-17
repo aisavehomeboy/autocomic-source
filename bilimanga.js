@@ -3,9 +3,11 @@
 class BiliManga extends ComicSource {
   name = "嗶哩漫畫";
   key = "bilimanga";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.6.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/bilimanga.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "Web 端无法覆盖桌面浏览器 User-Agent，站点会拦截电脑端阅读，推荐使用 Android、桌面端或 CLI。";
 
   static BASE_URL = "https://www.bilimanga.net";
   static MOBILE_UA =

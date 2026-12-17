@@ -63,11 +63,15 @@ class YiqiqiManhua extends ComicSource {
 
   key = "yiqiqimanhua";
 
-  version = "1.0.0";
+  version = "1.0.1";
 
   minAppVersion = "1.0.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/yiqiqimanhua.js";
+
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote = "图床直连在浏览器下易中断且受防盗链限制，推荐使用 Android、桌面端或 CLI 阅读。";
 
   settings = {
     domains: {

@@ -4,11 +4,15 @@ class Manben extends ComicSource {
 
     key = "manben"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/manben.js"
+
+    recommendedPlatforms = ["android", "desktop", "cli"]
+
+    webNote = "站点接口与移动端模板依赖自定义 UA/Referer，Web 公共代理下受限，推荐使用 Android、桌面端或 CLI。"
 
     baseUrl = "https://www.manben.com"
 

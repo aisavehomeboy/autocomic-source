@@ -2,9 +2,11 @@
 class JiuerManhua extends ComicSource {
   name = "92漫画";
   key = "jiuermanhua";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/jiuermanhua.js";
+  recommendedPlatforms = ["android", "desktop", "cli"];
+  webNote = "图床在浏览器跨站加载易超时或中止，推荐使用 Android、桌面端或 CLI 阅读。";
 
   static defaultRelay = "https://proxy.corsfix.com/?";
   static fallbackRelays = [

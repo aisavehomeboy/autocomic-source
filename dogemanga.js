@@ -2,15 +2,33 @@
 class DogeManga extends ComicSource {
   name = "漫畫狗";
   key = "dogemanga";
-  version = "1.0.0";
+  version = "1.0.1";
   minAppVersion = "1.0.0";
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/dogemanga.js";
 
+  recommendedPlatforms = ["android", "desktop", "cli"];
+
+  webNote =
+    "dogemanga.com 对部分出口 IP 及 Web 公共 CORS 中继返回 Cloudflare 403 WAF 拦截（非人机验证码跳转）；推荐使用 Android、桌面端或 CLI 搭配可用网络节点访问，或在设置中配置自定义镜像域名。";
+
   settings = {
     domains: {
-      title: "主域名",
+      title: "主域名 / 自定义镜像域名",
       type: "input",
       default: "dogemanga.com",
+    },
+    checkConnection: {
+      title: "检测站点连通性",
+      type: "callback",
+      buttonText: "立即检测",
+      callback: async () => {
+        try {
+          const data = await this.fetchCards(`${this.baseUrl}/_search`);
+          UI.showMessage(`连接正常：${this.baseUrl}（返回 ${data.comics.length} 条结果）`);
+        } catch (err) {
+          UI.showMessage(String(err));
+        }
+      },
     },
   };
 
@@ -43,6 +61,135 @@ class DogeManga extends ComicSource {
     if (s.startsWith("/")) return this.baseUrl + s;
     return this.baseUrl + "/" + s;
   }
+
+  get isWeb() {
+    try {
+      return typeof APP !== "undefined" && APP && APP.platform === "web";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  get host() {
+    return this.baseUrl.replace(/^https?:\/\//i, "").split("/")[0];
+  }
+
+  _getHeader(headers, name) {
+    if (!headers || typeof headers !== "object") return "";
+    const target = String(name || "").toLowerCase();
+    for (const k of Object.keys(headers)) {
+      if (String(k).toLowerCase() === target) {
+        return String(headers[k] || "");
+      }
+    }
+    return "";
+  }
+
+  _isCfChallengeResponse(res) {
+    if (!res) return false;
+    const cfMitigated = this._getHeader(res.headers, "cf-mitigated").toLowerCase();
+    if (cfMitigated.includes("challenge")) return true;
+    const status = Number(res.status || 0);
+    if (status !== 202 && status !== 403 && status !== 429 && status !== 503) return false;
+    const body = String(res.body || "").toLowerCase();
+    return (
+      body.includes("_cf_chl_opt") ||
+      body.includes("challenge-platform/h/") ||
+      body.includes("cf-browser-verification") ||
+      (body.includes("just a moment") && body.includes("cloudflare"))
+    );
+  }
+
+  _isCfWafBlockResponse(res) {
+    if (!res || Number(res.status) !== 403) return false;
+    const body = String(res.body || "");
+    return (
+      body.includes("Sorry, you have been blocked") ||
+      body.includes("Attention Required!") ||
+      body.includes("You are unable to access") ||
+      body.includes("cf-error") ||
+      this._getHeader(res.headers, "server").toLowerCase().includes("cloudflare")
+    );
+  }
+
+  _assertResponse(res, url) {
+    if (this._isCfChallengeResponse(res)) {
+      if (this.isWeb) {
+        throw `Cloudflare 验证拦截 (${url})：Web 端无法弹出内置验证窗口，请在漫画源「登录 → Cookie」导入 cf_clearance，或改用 Android / 桌面端 / CLI 客户端。`;
+      }
+      throw `Cloudflare 人机验证拦截 (${url})：请通过验证弹窗或漫画源「登录」中的内置浏览器完成验证后重试。`;
+    }
+    if (this._isCfWafBlockResponse(res) || res.status === 403) {
+      throw "Cloudflare 拦截了当前出口 IP 访问（非人机验证码跳转），请尝试切换网络节点、代理或使用桌面/安卓端后重试";
+    }
+    if (res.status !== 200) {
+      throw `HTTP ${res.status} 请求失败 (${url})`;
+    }
+  }
+
+  account = (() => {
+    const self = this;
+    return {
+      loginWithWebview: {
+        get url() {
+          return self.baseUrl + "/";
+        },
+        checkStatus: (url, title) => {
+          const t = String(title || "");
+          if (
+            t.includes("Just a moment") ||
+            t.includes("Attention Required") ||
+            t.includes("Cloudflare")
+          ) {
+            return false;
+          }
+          const u = String(url || "");
+          return /^https?:\/\//i.test(u) && u.includes(self.host);
+        },
+        onLoginSuccess: async () => {
+          try {
+            const cookies = await Network.getCookies(self.baseUrl);
+            if (Array.isArray(cookies) && cookies.some((c) => c && c.name === "cf_clearance")) {
+              self.saveData("has_cf_clearance", true);
+            }
+          } catch (_) {}
+        },
+      },
+      loginWithCookies: {
+        fields: ["cf_clearance"],
+        validate: async (values) => {
+          const token = values && values[0] ? String(values[0]).trim() : "";
+          if (!token) return false;
+          Network.setCookies(self.baseUrl, [
+            new Cookie({
+              name: "cf_clearance",
+              value: token,
+              domain: self.host,
+              path: "/",
+            }),
+          ]);
+          const res = await Network.get(`${self.baseUrl}/_search`, {
+            ...self.headers,
+            Accept: "application/json, text/javascript, */*; q=0.01",
+            "X-Requested-With": "XMLHttpRequest",
+          });
+          if (res.status !== 200 || self._isCfChallengeResponse(res) || self._isCfWafBlockResponse(res)) {
+            return false;
+          }
+          self.saveData("has_cf_clearance", true);
+          return true;
+        },
+      },
+      logout: () => {
+        try {
+          Network.deleteCookies(self.baseUrl);
+        } catch (_) {}
+        try {
+          self.deleteData("has_cf_clearance");
+        } catch (_) {}
+      },
+    };
+  })();
 
   parseCardsDto(json) {
     const cards = Array.isArray(json && json.manga_cards) ? json.manga_cards : [];
@@ -77,13 +224,19 @@ class DogeManga extends ComicSource {
   }
 
   async fetchCards(url) {
-    const res = await Network.get(this.resolveUrl(url), {
+    const targetUrl = this.resolveUrl(url);
+    const res = await Network.get(targetUrl, {
       ...this.headers,
       Accept: "application/json, text/javascript, */*; q=0.01",
       "X-Requested-With": "XMLHttpRequest",
     });
-    if (res.status !== 200) throw `Invalid status code: ${res.status}`;
-    const json = JSON.parse(res.body);
+    this._assertResponse(res, targetUrl);
+    let json;
+    try {
+      json = JSON.parse(res.body);
+    } catch (_) {
+      throw "Cloudflare 拦截了当前出口 IP 访问（非人机验证码跳转），请尝试切换网络节点、代理或使用桌面/安卓端后重试";
+    }
     return this.parseCardsDto(json);
   }
 
@@ -187,7 +340,7 @@ class DogeManga extends ComicSource {
         .split(/[?#]/)[0];
       const pageUrl = `${this.baseUrl}/m/${comicId}?l=en`;
       const res = await Network.get(pageUrl, this.headers);
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
+      this._assertResponse(res, pageUrl);
       const doc = new HtmlDocument(res.body);
       try {
         const card = doc.querySelector(".site-main-content > .site-card") || doc;
@@ -238,8 +391,9 @@ class DogeManga extends ComicSource {
     loadEp: async (comicId, epId) => {
       const clean = String(epId || "");
       const path = clean.startsWith("/") ? clean : `/p/${clean}`;
-      const res = await Network.get(this.resolveUrl(path), this.headers);
-      if (res.status !== 200) throw `Invalid status code: ${res.status}`;
+      const epUrl = this.resolveUrl(path);
+      const res = await Network.get(epUrl, this.headers);
+      this._assertResponse(res, epUrl);
       const doc = new HtmlDocument(res.body);
       try {
         const images = [];
