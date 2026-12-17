@@ -10,7 +10,7 @@ class HotManga extends ComicSource {
 
     key = "hot_manga"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
@@ -18,7 +18,7 @@ class HotManga extends ComicSource {
 
     static defaultImageQuality = "1500"
 
-    static defaultApiUrl = 'api.2024manga.com'
+    static defaultApiUrl = 'api.manga2026.xyz'
 
     get headers() {
         return {
@@ -32,7 +32,11 @@ class HotManga extends ComicSource {
     }
 
     get apiUrl() {
-        return `https://${this.loadSetting('base_url')}`
+        let configured = this.loadSetting('base_url');
+        if (!configured || configured === 'api.2024manga.com') {
+            return `https://${HotManga.defaultApiUrl}`;
+        }
+        return `https://${configured}`;
     }
 
     get imageQuality() {
@@ -68,7 +72,7 @@ class HotManga extends ComicSource {
             this.deleteData('token')
         },
 
-        registerWebsite: "https://www.manga2026.com/web/login/loginByAccount"
+        registerWebsite: "https://m.2024manga.com"
     }
 
     explore = [
@@ -312,9 +316,10 @@ class HotManga extends ComicSource {
                 }
             }
 
+            const pageLimit = Object.keys(HotManga.homepage_param_dict).includes(category) ? 20 : 30;
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil((data["results"]["total"] || 0) / pageLimit))
             }
         },
         optionList: [
@@ -410,9 +415,10 @@ class HotManga extends ComicSource {
                 }
             }
 
+            const searchLimit = (author && author in this.author_path_word_dict) ? 30 : 20;
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil((data["results"]["total"] || 0) / searchLimit))
             }
         },
 
@@ -492,7 +498,7 @@ class HotManga extends ComicSource {
 
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil((data["results"]["total"] || 0) / 30))
             }
         }
     }
@@ -504,7 +510,7 @@ class HotManga extends ComicSource {
                 let fetchSingle = async (id, path) => {
 
                     let res = await Network.get(
-                        `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=100&offset=0`,
+                        `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=500&offset=0`,
                         this.headers
                     );
                     if (res.status !== 200) {
@@ -518,11 +524,11 @@ class HotManga extends ComicSource {
                         eps.set(id, title);
                     });
                     let maxChapter = data.results.total;
-                    if (maxChapter > 100) {
-                        let offset = 100;
+                    if (maxChapter > 500) {
+                        let offset = 500;
                         while (offset < maxChapter) {
                             res = await Network.get(
-                                `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=100&offset=${offset}`,
+                                `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=500&offset=${offset}`,
                                 this.headers
                             );
                             if (res.status !== 200) {
@@ -534,7 +540,7 @@ class HotManga extends ComicSource {
                                 let id = e.uuid;
                                 eps.set(id, title)
                             });
-                            offset += 100;
+                            offset += 500;
                         }
                     }
                     return eps;
@@ -586,7 +592,7 @@ class HotManga extends ComicSource {
             ])
 
             if (results[0].status !== 200) {
-                throw `Invalid status code: ${res.status}`;
+                throw `Invalid status code: ${results[0].status}`;
             }
 
             let data = JSON.parse(results[0].body).results;
@@ -601,9 +607,21 @@ class HotManga extends ComicSource {
             }
             // 储存author对应的path_word
             comicData.author.forEach(e => (this.author_path_word_dict[e.name] = e.path_word));
-            let tags = comicData.theme.map(e => e?.name).filter(name => name !== undefined && name !== null);
+            let tags = [
+                ...(comicData.theme || []),
+                ...(comicData.females || []),
+                ...(comicData.males || []),
+            ].map(e => e?.name).filter(name => name !== undefined && name !== null);
             let updateTime = comicData.datetime_updated ? comicData.datetime_updated : "";
-            let description = comicData.brief;
+            let descParts = [];
+            let infoMeta = [comicData.region?.display, comicData.restrict?.display].filter(Boolean).join(" · ");
+            if (infoMeta) descParts.push(infoMeta);
+            if (comicData.brief) descParts.push(comicData.brief);
+            if (comicData.alias) {
+                let aliases = comicData.alias.split(",").map(s => s.trim()).filter(s => s && s !== title);
+                if (aliases.length > 0) descParts.push(`別名: ${aliases.join(" / ")}`);
+            }
+            let description = descParts.join("\n\n");
             let chapters = await getChapters(id, data.groups);
             let status = comicData.status.display;
 
@@ -667,7 +685,9 @@ class HotManga extends ComicSource {
                     }
 
                     data = JSON.parse(res.body);
-                    // console.log(data.results.chapter);
+                    if (data.results.is_lock && !this.loadData('token')) {
+                        throw "该章节需要登录或付费解锁";
+                    }
                     // Handle image link sorting
                     let imagesUrls = data.results.chapter.contents.map((e) => e.url);
 
@@ -714,6 +734,23 @@ class HotManga extends ComicSource {
                 }
             }
             throw "未支持此类Tag检索"
+        },
+        link: {
+            domains: [
+                "2024manga.com", "m.2024manga.com", "www.2024manga.com",
+                "manga2026.xyz", "m.manga2026.xyz", "www.manga2026.xyz",
+            ],
+            linkToId: (url) => {
+                const match = url.match(/^https?:\/\/[^/]+\/([^?#]+)/i);
+                if (!match) return null;
+                const segments = match[1].split('/').filter(Boolean);
+                if (segments[0] === 'comic' && segments[1]) return segments[1];
+                if (segments[0] === 'v2h5') {
+                    if (segments[1] === 'details' && segments[3]) return segments[3];
+                    if (segments[1] === 'comicContent' && segments[2]) return segments[2];
+                }
+                return null;
+            }
         }
     }
 

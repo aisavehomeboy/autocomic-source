@@ -6,17 +6,35 @@ class Komiic extends ComicSource {
     // 唯一标识符
     key = "Komiic"
 
-    version = "1.0.3"
+    version = "1.0.4"
 
     minAppVersion = "1.0.0"
 
     // 更新链接
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/komiic.js"
 
+    get baseUrl() {
+        return this.loadSetting('base_url') || 'https://komiic.com'
+    }
+
+    isTokenExpiringSoon(token) {
+        try {
+            const parts = token.split('.');
+            if (parts.length !== 3) return false;
+            let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            b64 += '='.repeat((4 - (b64.length % 4)) % 4);
+            const payload = JSON.parse(Convert.decodeUtf8(Convert.decodeBase64(b64)));
+            return payload.exp && (Date.now() + 3600000 >= payload.exp * 1000);
+        } catch (e) {
+            return false;
+        }
+    }
+
     get headers() {
         let token = this.loadData('token')
         let headers = {
-            'Referer': 'https://komiic.com/',
+            'Referer': `${this.baseUrl}/`,
+            'Origin': this.baseUrl,
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             'Content-Type': 'application/json'
         }
@@ -26,11 +44,33 @@ class Komiic extends ComicSource {
         return headers
     }
 
+    async ensureFreshToken() {
+        const token = this.loadData('token');
+        if (token && this.isTokenExpiringSoon(token)) {
+            try {
+                const res = await Network.post(`${this.baseUrl}/auth/refresh`, this.headers, '');
+                if (res.status === 200 && res.body) {
+                    const data = JSON.parse(res.body);
+                    if (data.token) {
+                        this.saveData('token', data.token);
+                        return;
+                    }
+                }
+            } catch (e) {
+            }
+            const accountData = this.loadData("account");
+            if (Array.isArray(accountData) && accountData.length >= 2) {
+                await this.account.login(accountData[0], accountData[1]);
+            }
+        }
+    }
+
     async queryJson(query) {
+        await this.ensureFreshToken();
         let res = await Network.post(
-            'https://komiic.com/api/query',
+            `${this.baseUrl}/api/query`,
             this.headers,
-            query
+            typeof query === 'string' ? query : JSON.stringify(query)
         )
 
         if (res.status !== 200) {
@@ -43,8 +83,11 @@ class Komiic extends ComicSource {
             const errorInfo = json.errors[0].message.toString();
             if ((errorInfo.indexOf('token is expired') >= 0) || (errorInfo.indexOf('no token') >= 0)) {
                 const accountData = this.loadData("account");
-                await this.account.login(accountData[0], accountData[1]);
-                return await this.queryJson(query);
+                if (Array.isArray(accountData) && accountData.length >= 2) {
+                    await this.account.login(accountData[0], accountData[1]);
+                    return await this.queryJson(query);
+                }
+                throw 'Login expired';
             }
             throw json.errors[0].message
         }
@@ -99,10 +142,10 @@ class Komiic extends ComicSource {
             }
         }
 
+        const comics = (json.data[operationName] || []).map(parseComic)
         return {
-            comics: json.data[operationName].map(parseComic),
-            // 没找到最大页数的接口
-            maxPage: null
+            comics: comics,
+            maxPage: comics.length < 30 ? 1 : null
         }
     }
 
@@ -113,12 +156,12 @@ class Komiic extends ComicSource {
         /// 返回任意值表示登录成功
         login: async (account, pwd) => {
             let res = await Network.post(
-                'https://komiic.com/api/login',
+                `${this.baseUrl}/api/login`,
                 this.headers,
-                {
+                JSON.stringify({
                     email: account,
                     password: pwd
-                }
+                })
             )
 
             if (res.status === 200) {
@@ -149,7 +192,9 @@ class Komiic extends ComicSource {
             type: "multiPageComicList",
 
             load: async (page) => {
-                return await this.queryComics({ "operationName": "recentUpdate", "variables": { "pagination": { "limit": 20, "offset": (page - 1) * 20, "orderBy": "DATE_UPDATED", "status": "", "asc": true } }, "query": "query recentUpdate($pagination: Pagination!) {\n  recentUpdate(pagination: $pagination) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    monthViews\n    views\n    favoriteCount\n    lastBookUpdate\n    lastChapterUpdate\n    __typename\n  }\n}" })
+                const res = await this.queryComics({ "operationName": "recentUpdate", "variables": { "pagination": { "limit": 30, "offset": (page - 1) * 30, "orderBy": "DATE_UPDATED", "status": "", "asc": false } }, "query": "query recentUpdate($pagination: Pagination!) {\n  recentUpdate(pagination: $pagination) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    monthViews\n    views\n    favoriteCount\n    lastBookUpdate\n    lastChapterUpdate\n    __typename\n  }\n}" });
+                if (res.comics.length < 30) res.maxPage = page;
+                return res;
             }
         }
     ]
@@ -176,23 +221,25 @@ class Komiic extends ComicSource {
     /// 分类漫画页面, 即点击分类标签后进入的页面
     categoryComics = {
         load: async (category, param, options, page) => {
+          let sexyLevel = options[2] !== undefined && options[2] !== '' ? parseInt(options[2], 10) : null;
           let variables = {
               pagination: {
                   limit: 30,
                   offset: (page - 1) * 30,
                   orderBy: options[0],
                   asc: false,
-                  status: options[1]
+                  status: options[1],
+                  sexyLevel: isNaN(sexyLevel) ? null : sexyLevel
               }
           };
-          
+
           if (param !== '0') {
               variables.categoryId = [param];
           } else {
               variables.categoryId = [];
           }
 
-          return await this.queryComics({ 
+          const res = await this.queryComics({
               "operationName": "comicByCategories",
               "variables": variables,
               "query": `query comicByCategories($categoryId: [ID!]!, $pagination: Pagination!) {
@@ -214,12 +261,15 @@ class Komiic extends ComicSource {
                   }
               }`
           })
+          if (res.comics.length < 30) res.maxPage = page;
+          return res;
         },
         // 提供选项
         optionList: [
             {
                 options: [
                     "DATE_UPDATED-更新",
+                    "MONTH_VIEWS-本月觀看數",
                     "VIEWS-觀看數",
                     "FAVORITE_COUNT-喜愛數",
                 ],
@@ -235,6 +285,19 @@ class Komiic extends ComicSource {
                 notShowWhen: null,
                 showWhen: null
             },
+            {
+                options: [
+                    "-色氣:全部",
+                    "0-無",
+                    "1-1",
+                    "2-2",
+                    "3-3",
+                    "4-≥4",
+                    "5-5",
+                ],
+                notShowWhen: null,
+                showWhen: null
+            },
         ],
         ranking: {
             options: [
@@ -242,7 +305,9 @@ class Komiic extends ComicSource {
                 "VIEWS-綜合"
             ],
             load: async (option, page) => {
-                return this.queryComics({ "operationName": "hotComics", "variables": { "pagination": { "limit": 20, "offset": (page - 1) * 20, "orderBy": option, "status": "", "asc": true } }, "query": "query hotComics($pagination: Pagination!) {\n  hotComics(pagination: $pagination) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    monthViews\n    views\n    favoriteCount\n    lastBookUpdate\n    lastChapterUpdate\n    __typename\n  }\n}" })
+                const res = await this.queryComics({ "operationName": "hotComics", "variables": { "pagination": { "limit": 30, "offset": (page - 1) * 30, "orderBy": option, "status": "", "asc": false } }, "query": "query hotComics($pagination: Pagination!) {\n  hotComics(pagination: $pagination) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    monthViews\n    views\n    favoriteCount\n    lastBookUpdate\n    lastChapterUpdate\n    __typename\n  }\n}" })
+                if (res.comics.length < 30) res.maxPage = page;
+                return res;
             }
         }
     }
@@ -363,64 +428,114 @@ class Komiic extends ComicSource {
     comic = {
         // 加载漫画信息
         loadInfo: async (id) => {
-            let json1 = await this.queryJson({ "operationName": "recommendComicById", "variables": { "comicId": id }, "query": "query recommendComicById($comicId: ID!) {\n  recommendComicById(comicId: $comicId)\n}" })
-            let recommend = json1.data.recommendComicById
-            recommend.push(id)
-
             let getFavoriteStatus = async () => {
                 let token = this.loadData('token')
                 if (!token) {
                     return false
                 }
-                let json = await this.queryJson({ "operationName": "comicInAccountFolders", "variables": { "comicId": id }, "query": "query comicInAccountFolders($comicId: ID!) {\n  comicInAccountFolders(comicId: $comicId)\n}" })
-                let folders = json.data.comicInAccountFolders
-                return folders.length !== 0
+                try {
+                    let json = await this.queryJson({ "operationName": "comicInAccountFolders", "variables": { "comicId": id }, "query": "query comicInAccountFolders($comicId: ID!) {\n  comicInAccountFolders(comicId: $comicId)\n}" })
+                    let folders = json.data.comicInAccountFolders || []
+                    return folders.length !== 0
+                } catch (e) {
+                    return false
+                }
             }
 
-            let getChapter = async () => {
-                let json = await this.queryJson({ "operationName": "chapterByComicId", "variables": { "comicId": id }, "query": "query chapterByComicId($comicId: ID!) {\n  chaptersByComicId(comicId: $comicId) {\n    id\n    serial\n    type\n    dateCreated\n    dateUpdated\n    size\n    __typename\n  }\n}" })
-                let all = json.data.chaptersByComicId
-                let books = [], chapters = []
+            let getDetailAndChapters = async () => {
+                let json = await this.queryJson({
+                    "operationName": "mangaQuery",
+                    "variables": { "comicId": id },
+                    "query": `query mangaQuery($comicId: ID!) {
+                        comicById(comicId: $comicId) {
+                            id
+                            title
+                            description
+                            status
+                            imageUrl
+                            dateUpdated
+                            authors { id name }
+                            categories { id name }
+                            warnings
+                        }
+                        chaptersByComicId(comicId: $comicId) {
+                            id
+                            serial
+                            type
+                            size
+                            dateCreated
+                            dateUpdated
+                        }
+                        recommendComicById(comicId: $comicId)
+                    }`
+                });
+                const comic = json.data.comicById;
+                const chapterFilter = this.loadSetting('chapter_filter') || 'all';
+                let all = (json.data.chaptersByComicId || []).slice();
+                if (chapterFilter === 'chapter') {
+                    all = all.filter(c => c.type === 'chapter');
+                } else if (chapterFilter === 'book') {
+                    all = all.filter(c => c.type === 'book');
+                }
+                let books = [], chapters = [];
                 all.forEach((c) => {
-                    if(c.type === 'book') {
-                        books.push(c)
+                    if (c.type === 'book') {
+                        books.push(c);
                     } else {
-                        chapters.push(c)
+                        chapters.push(c);
                     }
-                })
-                let res = new Map()
+                });
+                let res = new Map();
                 books.forEach((c) => {
-                    let name = '卷' + c.serial
-                    res.set(c.id, name)
-                })
+                    res.set(c.id, `第 ${c.serial} 卷`);
+                });
                 chapters.forEach((c) => {
-                    let name = c.serial
-                    res.set(c.id, name)
-                })
-                return res
+                    res.set(c.id, `第 ${c.serial} 話`);
+                });
+                let recommendIds = json.data.recommendComicById || [];
+                let recommendComics = [];
+                if (recommendIds.length > 0) {
+                    const recRes = await this.queryComics({
+                        "operationName": "comicByIds",
+                        "variables": { "comicIds": recommendIds },
+                        "query": "query comicByIds($comicIds: [ID]!) {\n  comicByIds(comicIds: $comicIds) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    __typename\n  }\n}"
+                    });
+                    recommendComics = recRes.comics;
+                }
+                return { comic, chapters: res, recommend: recommendComics };
+            };
+
+            const [detail, isFavorite] = await Promise.all([
+                getDetailAndChapters(),
+                getFavoriteStatus()
+            ]);
+
+            const comic = detail.comic;
+            const authors = (comic.authors || []).map(a => a.name);
+            const tags = [
+                ...(comic.categories || []).map(c => c.name),
+                ...(comic.warnings || [])
+            ];
+            let statusText = comic.status === 'ONGOING' ? '連載中' : (comic.status === 'END' ? '完結' : comic.status);
+            let updateTime = '';
+            if (comic.dateUpdated) {
+                let d = new Date(comic.dateUpdated);
+                updateTime = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
             }
-
-            let results = await Promise.all([
-                this.queryComics({ "operationName": "comicByIds", "variables": { "comicIds": recommend }, "query": "query comicByIds($comicIds: [ID]!) {\n  comicByIds(comicIds: $comicIds) {\n    id\n    title\n    status\n    year\n    imageUrl\n    authors {\n      id\n      name\n      __typename\n    }\n    categories {\n      id\n      name\n      __typename\n    }\n    dateUpdated\n    monthViews\n    views\n    favoriteCount\n    lastBookUpdate\n    lastChapterUpdate\n    __typename\n  }\n}" }),
-                getChapter.call()
-            ])
-
-            let info = results[0].comics.pop()
 
             return {
-                // string 标题
-                title: info.title,
-                // string 封面url
-                cover: info.cover,
-                // map<string, string[]> 标签
+                title: comic.title,
+                cover: comic.imageUrl,
+                description: comic.description || '',
                 tags: {
-                    "作者": [info.subTitle],
-                    "标签": info.tags
+                    "作者": authors,
+                    "状态": statusText ? [statusText] : [],
+                    "标签": tags
                 },
-                // map<string, string>?, key为章节id, value为章节名称
-                chapters: results[1],
-                recommend: results[0].comics,
-                updateTime: info.updateTime,
+                chapters: detail.chapters,
+                isFavorite: isFavorite,
+                recommend: detail.recommend,
+                updateTime: updateTime,
             }
         },
         // 获取章节图片
@@ -428,18 +543,23 @@ class Komiic extends ComicSource {
             let json = await this.queryJson({ "operationName": "imagesByChapterId", "variables": { "chapterId": epId }, "query": "query imagesByChapterId($chapterId: ID!) {\n  imagesByChapterId(chapterId: $chapterId) {\n    id\n    kid\n    height\n    width\n    __typename\n  }\n}" })
             return {
                 images: json.data.imagesByChapterId.map((i) => {
-                    return `https://komiic.com/api/image/${i.kid}`
+                    return `${this.baseUrl}/api/image/${i.kid}`
                 })
             }
         },
         // 可选, 调整图片加载的行为
-        onImageLoad: (url, comicId, epId) => {
-            return {
-                headers: {
-                    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                    'referer': `https://komiic.com/comic/${comicId}/chapter/${epId}/images/all`
-                }
+        onImageLoad: async (url, comicId, epId) => {
+            await this.ensureFreshToken();
+            const token = this.loadData('token');
+            const headers = {
+                'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'referer': `${this.baseUrl}/comic/${comicId}/chapter/${epId}/images/all`,
+                'accept': '*/*',
+            };
+            if (token) {
+                headers['authorization'] = `Bearer ${token}`;
             }
+            return { headers };
         },
         // 加载评论
         loadComments: async (comicId, subId, page, replyTo) => {
@@ -476,6 +596,35 @@ class Komiic extends ComicSource {
             }
             let json = await this.queryJson({ "operationName": "addMessageToComic", "variables": { "comicId": comicId, "message": content, "replyToId": replyTo }, "query": "mutation addMessageToComic($comicId: ID!, $replyToId: ID!, $message: String!) {\n  addMessageToComic(message: $message, comicId: $comicId, replyToId: $replyToId) {\n    id\n    message\n    comicId\n    account {\n      id\n      nickname\n      __typename\n    }\n    replyTo {\n      id\n      message\n      account {\n        id\n        nickname\n        profileText\n        profileTextColor\n        profileBackgroundColor\n        profileImageUrl\n        __typename\n      }\n      __typename\n    }\n    dateCreated\n    dateUpdated\n    __typename\n  }\n}" })
             return "ok"
+        },
+        link: {
+            domains: ['komiic.com', 'komiic.cc'],
+            linkToId: (url) => {
+                const match = url.match(/^https?:\/\/(?:www\.)?komiic\.(?:com|cc)\/comic\/([^/?#]+)/i);
+                return match ? match[1] : null;
+            }
         }
+    }
+
+    settings = {
+        base_url: {
+            title: "站点镜像",
+            type: "select",
+            options: [
+                { value: "https://komiic.com", text: "komiic.com (主站)" },
+                { value: "https://komiic.cc", text: "komiic.cc (镜像)" },
+            ],
+            default: "https://komiic.com",
+        },
+        chapter_filter: {
+            title: "章節列表顯示",
+            type: "select",
+            options: [
+                { value: "all", text: "同時顯示卷和章節" },
+                { value: "chapter", text: "僅顯示章節" },
+                { value: "book", text: "僅顯示卷" },
+            ],
+            default: "all",
+        },
     }
 }

@@ -3,19 +3,19 @@
         "name": "拷贝漫画",
         "fileName": "copy_manga.js",
         "key": "copy_manga",
-        "version": "1.4.3"
+        "version": "1.4.4"
     },
     {
         "name": "拷贝漫画(多账号)",
         "fileName": "copy_manga_multi_accounts.js",
         "key": "copy_manga_multi_accounts",
-        "version": "1.4.1"
+        "version": "1.4.2"
     },
     {
         "name": "Komiic",
         "fileName": "komiic.js",
         "key": "Komiic",
-        "version": "1.0.3"
+        "version": "1.0.4"
     },
     {
         "name": "包子漫画",
@@ -27,7 +27,7 @@
         "name": "Picacg",
         "fileName": "picacg.js",
         "key": "picacg",
-        "version": "1.0.6"
+        "version": "1.0.7"
     },
     {
         "name": "nhentai",
@@ -52,7 +52,7 @@
         "name": "禁漫天堂",
         "fileName": "jm.js",
         "key": "jm",
-        "version": "1.4.0",
+        "version": "1.4.1",
         "description": "禁漫天堂漫畫源, 不能使用時請嘗試切換分流"
     },
     {
@@ -66,7 +66,7 @@
         "name": "爱看漫",
         "fileName": "ikmmh.js",
         "key": "ikmmh",
-        "version": "1.0.6"
+        "version": "1.0.7"
     },
     {
         "name": "少年ジャンプ＋",
@@ -90,19 +90,19 @@
         "name": "优酷漫画",
         "fileName": "ykmh.js",
         "key": "ykmh",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "再漫画",
         "fileName": "zaimanhua.js",
         "key": "zaimanhua",
-        "version": "1.0.2"
+        "version": "1.0.3"
     },
     {
         "name": "漫画柜",
         "fileName": "manhuagui.js",
         "key": "ManHuaGui",
-        "version": "1.2.1"
+        "version": "1.2.2"
     },
     {
         "name": "漫蛙吧",
@@ -132,56 +132,56 @@
         "name": "漫画1234",
         "fileName": "mh1234.js",
         "key": "mh1234",
-        "version": "1.0.0"
+        "version": "1.1.0"
     },
     {
         "name": "CCC追漫台",
         "fileName": "ccc.js",
         "key": "ccc",
-        "version": "1.0.1"
+        "version": "1.0.2"
     },
     {
         "name": "GoDa漫画",
         "fileName": "goda.js",
         "key": "goda",
-        "version": "1.2.1"
+        "version": "1.2.2"
     },
     {
         "name": "18漫画",
         "fileName": "mh18.js",
         "key": "mh18",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "漫小肆",
         "fileName": "mxs.js",
         "key": "mxs",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "漫画人",
         "fileName": "manhuaren.js",
         "key": "manhuaren",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "H-Comic",
         "fileName": "hcomic.js",
         "key": "hcomic",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "jcomic.net",
         "fileName": "jcomic.js",
         "key": "jcomic",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "name": "热辣漫画",
         "fileName": "hot_manga.js",
         "key": "hot_manga",
-        "version": "1.0.0"
-	},
+        "version": "1.0.1"
+    },
     {
         "name": "Kavita",
         "fileName": "kavita.js",
@@ -199,7 +199,385 @@
         "name": "MYCOMIC",
         "fileName": "mycomic.js",
         "key": "mycomic",
-        "version": "1.1.0",
+        "version": "1.1.1",
         "description": "mycomic.com漫画源, 遇到Cloudflare验证请在源设置中登录"
+    },
+    {
+        "name": "ACGN",
+        "fileName": "acgn.js",
+        "key": "acgn",
+        "version": "1.0.0"
+    },
+    {
+        "name": "百合会",
+        "fileName": "baihehui.js",
+        "key": "baihehui",
+        "version": "1.0.1"
+    },
+    {
+        "name": "巴卡漫画",
+        "fileName": "bakamh.js",
+        "key": "bakamh",
+        "version": "1.0.0"
+    },
+    {
+        "name": "《崩坏3》IP站",
+        "fileName": "bh3.js",
+        "key": "bh3",
+        "version": "1.0.0"
+    },
+    {
+        "name": "哔咔漫画 (unoriginal)",
+        "fileName": "bikamanhua.js",
+        "key": "bikamanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "哔哩哔哩漫画",
+        "fileName": "bilibilimanga.js",
+        "key": "bilibilimanga",
+        "version": "1.0.0"
+    },
+    {
+        "name": "嗶哩漫畫",
+        "fileName": "bilimanga.js",
+        "key": "bilimanga",
+        "version": "1.0.0"
+    },
+    {
+        "name": "香香腐宅",
+        "fileName": "boylove.js",
+        "key": "boylove",
+        "version": "1.0.0"
+    },
+    {
+        "name": "布丁漫画",
+        "fileName": "budingmanhua.js",
+        "key": "budingmanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Cartoon18",
+        "fileName": "cartoon18.js",
+        "key": "cartoon18",
+        "version": "1.0.0"
+    },
+    {
+        "name": "CManhua",
+        "fileName": "cmanhua.js",
+        "key": "cmanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "無限動漫",
+        "fileName": "comicabc.js",
+        "key": "comicabc",
+        "version": "1.0.0"
+    },
+    {
+        "name": "动漫屋",
+        "fileName": "dm5.js",
+        "key": "dm5",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫畫狗",
+        "fileName": "dogemanga.js",
+        "key": "dogemanga",
+        "version": "1.0.0"
+    },
+    {
+        "name": "咚漫漫画",
+        "fileName": "dongmanmanhua.js",
+        "key": "dongmanmanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "读漫屋",
+        "fileName": "dumanwu.js",
+        "key": "dumanwu",
+        "version": "1.0.0"
+    },
+    {
+        "name": "瓜子漫画",
+        "fileName": "guazimanhua.js",
+        "key": "guazimanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "花火漫画",
+        "fileName": "hanabimanga.js",
+        "key": "hanabimanga",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Hanime1.me",
+        "fileName": "hanime1.js",
+        "key": "hanime1",
+        "version": "1.0.0"
+    },
+    {
+        "name": "HANMAN18",
+        "fileName": "hanman18.js",
+        "key": "hanman18",
+        "version": "1.0.0"
+    },
+    {
+        "name": "绅士会所",
+        "fileName": "hentaiclub.js",
+        "key": "hentaiclub",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Hikarinagi",
+        "fileName": "hikarinagi.js",
+        "key": "hikarinagi",
+        "version": "1.0.0"
+    },
+    {
+        "name": "花咔漫畫",
+        "fileName": "huakacomic.js",
+        "key": "huakacomic",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫小肆韓漫",
+        "fileName": "ikanmh.js",
+        "key": "ikanmh",
+        "version": "1.0.0"
+    },
+    {
+        "name": "爱奇艺叭嗒",
+        "fileName": "iqiyi.js",
+        "key": "iqiyi",
+        "version": "1.0.0"
+    },
+    {
+        "name": "极速漫画",
+        "fileName": "jisumanhua.js",
+        "key": "jisumanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "92漫画",
+        "fileName": "jiuermanhua.js",
+        "key": "jiuermanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "90漫画网",
+        "fileName": "jiulingmanhua.js",
+        "key": "jiulingmanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "看漫画",
+        "fileName": "kanman.js",
+        "key": "kanman",
+        "version": "1.0.0"
+    },
+    {
+        "name": "快看漫画",
+        "fileName": "kuaikanmanhua.js",
+        "key": "kuaikanmanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "龙禁漫",
+        "fileName": "longjinman.js",
+        "key": "longjinman",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫本",
+        "fileName": "manben.js",
+        "key": "manben",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Mangabz",
+        "fileName": "mangabz.js",
+        "key": "mangabz",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫画manga",
+        "fileName": "manhuamanga.js",
+        "key": "manhuamanga",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫画社",
+        "fileName": "manhuashe.js",
+        "key": "manhuashe",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫画屋",
+        "fileName": "manhuawu.js",
+        "key": "manhuawu",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫蛙",
+        "fileName": "manwa.js",
+        "key": "manwa",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫蛙漫画",
+        "fileName": "manwamanhua.js",
+        "key": "manwamanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Manwame",
+        "fileName": "manwame.js",
+        "key": "manwame",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫画160",
+        "fileName": "mh160.js",
+        "key": "mh160",
+        "version": "1.0.0"
+    },
+    {
+        "name": "漫神",
+        "fileName": "mhkami.js",
+        "key": "mhkami",
+        "version": "1.0.0"
+    },
+    {
+        "name": "喵趣漫画",
+        "fileName": "miaoqu.js",
+        "key": "miaoqu",
+        "version": "1.0.0"
+    },
+    {
+        "name": "米卡插画",
+        "fileName": "mikagogo.js",
+        "key": "mikagogo",
+        "version": "1.0.0"
+    },
+    {
+        "name": "鸟鸟韩漫",
+        "fileName": "nnhanman.js",
+        "key": "nnhanman",
+        "version": "1.0.0"
+    },
+    {
+        "name": "NoyAcg",
+        "fileName": "noyacg.js",
+        "key": "noyacg",
+        "version": "1.0.0"
+    },
+    {
+        "name": "奇漫屋",
+        "fileName": "qimanwu.js",
+        "key": "qimanwu",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Rehanman",
+        "fileName": "rehanman.js",
+        "key": "rehanman",
+        "version": "1.0.0"
+    },
+    {
+        "name": "肉漫屋",
+        "fileName": "roumanwu.js",
+        "key": "roumanwu",
+        "version": "1.0.0"
+    },
+    {
+        "name": "如漫画",
+        "fileName": "rumanhua.js",
+        "key": "rumanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "如漫画 (unoriginal)",
+        "fileName": "rumanhuaunoriginal.js",
+        "key": "rumanhuaunoriginal",
+        "version": "1.0.0"
+    },
+    {
+        "name": "六漫画",
+        "fileName": "sixmh.js",
+        "key": "sixmh",
+        "version": "1.0.0"
+    },
+    {
+        "name": "腾讯动漫",
+        "fileName": "tencentcomics.js",
+        "key": "tencentcomics",
+        "version": "1.0.0"
+    },
+    {
+        "name": "泰拉记事社",
+        "fileName": "terrahistoricus.js",
+        "key": "terrahistoricus",
+        "version": "1.0.0"
+    },
+    {
+        "name": "TIBIU漫画",
+        "fileName": "tibiucomics.js",
+        "key": "tibiucomics",
+        "version": "1.0.0"
+    },
+    {
+        "name": "東立",
+        "fileName": "tongli.js",
+        "key": "tongli",
+        "version": "1.0.0"
+    },
+    {
+        "name": "TOPTOON頂通",
+        "fileName": "toptoon.js",
+        "key": "toptoon",
+        "version": "1.0.0"
+    },
+    {
+        "name": "Utifa",
+        "fileName": "utifa.js",
+        "key": "utifa",
+        "version": "1.0.0"
+    },
+    {
+        "name": "vomic",
+        "fileName": "vomic.js",
+        "key": "vomic",
+        "version": "1.0.0"
+    },
+    {
+        "name": "我爱漫画",
+        "fileName": "woaimanhua.js",
+        "key": "woaimanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "嬉皮漫畫",
+        "fileName": "xipimanhua.js",
+        "key": "xipimanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "秀色女神",
+        "fileName": "xsnvshen.js",
+        "key": "xsnvshen",
+        "version": "1.0.0"
+    },
+    {
+        "name": "177漫畫",
+        "fileName": "yiqiqimanhua.js",
+        "key": "yiqiqimanhua",
+        "version": "1.0.0"
+    },
+    {
+        "name": "zero搬运网",
+        "fileName": "zerobyw.js",
+        "key": "zerobyw",
+        "version": "1.0.0"
     }
 ]

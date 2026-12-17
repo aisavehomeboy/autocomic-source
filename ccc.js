@@ -8,7 +8,7 @@ class CCC extends ComicSource {
     // unique id of the source
     key = "ccc"
 
-    version = "1.0.1"
+    version = "1.0.2"
 
     minAppVersion = "1.6.0"
 
@@ -30,25 +30,33 @@ class CCC extends ComicSource {
     async getApiHeaders(login = false) {
         let token = this.loadData("token");
         if (!login && token) {
-            if (Math.floor(Date.now() / 1000) > this.loadData("expireTime")) {
-                const res = await Network.post(`${this.apiUrl}/token`, {
-                    device: "web_desktop",
-                    uuid: "null"
-                }, {
-                    "grant_type": "refresh_token",
-                    "client_id": "2",
-                    "client_secret": "9eAhsCX3VWtyqTmkUo5EEaoH4MNPxrn6ZRwse7tE",
-                    "refresh_token": this.loadData("refreshToken")
-                });
-                if (res.body.search("Token has been revoked") == -1) {
-                    this.processToken(res.body);
-                } else {
-                    const accountData = this.loadData("account");
-                    if (accountData) {
-                        await this.account.login(accountData[0], accountData[1]);
-                    } else {
-                        throw "請重新登錄";
+            const expireTime = this.loadData("expireTime");
+            if (expireTime && Math.floor(Date.now() / 1000) > expireTime) {
+                const refreshToken = this.loadData("refreshToken");
+                if (refreshToken) {
+                    const res = await Network.post(`${this.apiUrl}/token`, {
+                        device: "web_desktop",
+                        uuid: "null"
+                    }, {
+                        "grant_type": "refresh_token",
+                        "client_id": "2",
+                        "client_secret": "9eAhsCX3VWtyqTmkUo5EEaoH4MNPxrn6ZRwse7tE",
+                        "refresh_token": refreshToken
+                    });
+                    if (res.status === 200 && res.body.search("Token has been revoked") == -1) {
+                        this.processToken(res.body);
+                        token = this.loadData("token");
+                        return {
+                            device: "web_desktop",
+                            Authorization: `Bearer ${token}`
+                        };
                     }
+                }
+                const accountData = this.loadData("account");
+                if (Array.isArray(accountData) && accountData.length >= 2) {
+                    await this.account.login(accountData[0], accountData[1]);
+                } else {
+                    throw "token過期，請到WebView重新登錄";
                 }
                 token = this.loadData("token");
             }
@@ -140,18 +148,15 @@ class CCC extends ComicSource {
              */
             onLoginSuccess: () => {
                 const localStorage = this.loadData("_localStorage");
-                if (localStorage) {
+                if (localStorage && localStorage["accessToken"]) {
                     const token = localStorage["accessToken"];
                     let base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
                     base64 = base64 + '='.repeat((4 - base64.length % 4) % 4);
-                    const jsonPayload = decodeURIComponent(
-                        Convert.decodeUtf8(Convert.decodeBase64(base64))
-                            .split('')
-                            .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                            .join('')
-                    );
+                    const jsonPayload = Convert.decodeUtf8(Convert.decodeBase64(base64));
                     this.saveData("expireTime", JSON.parse(jsonPayload)["exp"]);
-                    this.saveData("refreshToken", localStorage["refreshToken"]);
+                    if (localStorage["refreshToken"]) {
+                        this.saveData("refreshToken", localStorage["refreshToken"]);
+                    }
                     this.saveData("token", token);
                 }
             },
@@ -303,9 +308,12 @@ class CCC extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
-            options[0] = "&sort_by=" + options[0];
+            options = [...(options || [])];
+            options[0] = "&sort_by=" + (options[0] || "updated_at");
             if (options[1]) {
                 options[1] = "&type=" + options[1];
+            } else {
+                options[1] = "&category=all";
             }
             if (options[2]) {
                 options[2] = "&serial=" + options[2];
@@ -322,7 +330,7 @@ class CCC extends ComicSource {
             if (options[6]) {
                 options[6] = "&publisher=" + options[6];
             }
-            const url = `https://api.creative-comic.tw/book?page=${page}&rows_per_page=20&keyword=${keyword}&class=2${options.join("")}`;
+            const url = `${this.apiUrl}/book?page=${page}&rows_per_page=20&keyword=${encodeURIComponent(keyword || "")}&class=2${options.join("")}`;
             return await this.parseComics(url);
         },
 
@@ -538,9 +546,10 @@ class CCC extends ComicSource {
             }
             const chapter_res = await Network.get(`${this.apiUrl}/book/${id}/chapter`, await this.getApiHeaders());
             const chapterData = JSON.parse(chapter_res.body)["data"];
-            const chapters = {};
-            for (let c of chapterData["chapters"]) {
-                chapters[c["id"].toString()] = `${!this.comic.freeRead(c) ? "[付費]" : ""}${c["vol_name"]}-${c["name"]}`;
+            const chapters = new Map();
+            const rawChapters = (chapterData["chapters"] || []).slice().reverse();
+            for (let c of rawChapters) {
+                chapters.set(c["id"].toString(), `${!this.comic.freeRead(c) ? "[付費]" : ""}${c["vol_name"]}-${c["name"]}`);
             }
             const recommend_res = await Network.get(`${this.apiUrl}/book/${id}/recommend`, await this.getApiHeaders());
             const recommendData = JSON.parse(recommend_res.body)["data"];
@@ -576,7 +585,8 @@ class CCC extends ComicSource {
                 chapters: chapters,
                 tags: {
                     "作者": authors,
-                    "分類": [jsonData["type"]["name"]],
+                    "分類": jsonData["type"] ? [jsonData["type"]["name"]] : [],
+                    "狀態": [jsonData["completed"] == 1 ? "已完結" : "連載中"],
                     "標籤": tags,
                 },
                 isFavorite: (jsonData["is_collected"] == 1),
@@ -761,6 +771,13 @@ class CCC extends ComicSource {
             return {
                 action: 'search',
                 keyword: tag
+            }
+        },
+        link: {
+            domains: ["www.creative-comic.tw", "creative-comic.tw"],
+            linkToId: (url) => {
+                const m = url.match(/^https?:\/\/(?:www\.)?creative-comic\.tw\/(?:zh\/)?book\/(\d+)/i);
+                return m ? m[1] : null;
             }
         },
     }

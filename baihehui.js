@@ -8,12 +8,12 @@ class Baihehui extends ComicSource {
     // unique id of the source
     key = "baihehui"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.4.0"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/baihehui.js"
+    url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/baihehui.js"
 
     settings = {
         domains: {
@@ -30,11 +30,94 @@ class Baihehui extends ComicSource {
         return `https://www.${this.loadSetting('domains')}`;
     }
 
-    /**
-     * [Optional] init function
-     */
-    init() {
+    get headers() {
+        return {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Referer": `${this.baseUrl}/`,
+        };
+    }
 
+    resolveUrl(raw) {
+        if (!raw) return "";
+        const s = String(raw).trim();
+        if (!s) return "";
+        if (/^https?:\/\//i.test(s)) return s;
+        if (s.startsWith("//")) return "https:" + s;
+        if (s.startsWith("/")) return this.baseUrl + s;
+        return `${this.baseUrl}/${s}`;
+    }
+
+    buildCoverUrl(id, styleOrSrc) {
+        if (styleOrSrc) {
+            const urlMatch = /url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec(String(styleOrSrc));
+            if (urlMatch && urlMatch[1]) {
+                return this.resolveUrl(urlMatch[1]);
+            }
+            if (!String(styleOrSrc).includes("url(")) {
+                return this.resolveUrl(styleOrSrc);
+            }
+        }
+        const padded = String(id).padStart(3, "0");
+        return `${this.baseUrl}/coverm/000/000/${padded}.jpg`;
+    }
+
+    parseListRows(html, keywordFilter) {
+        let doc = new HtmlDocument(html);
+        try {
+            let lastPageEl = doc.querySelector('li.last > a');
+            let maxPage = lastPageEl ? parseInt(lastPageEl.attributes['data-page'], 10) + 1 : 1;
+            let hasLoginForm = doc.querySelector('#login-form') !== null;
+            let comics = [];
+            let kw = keywordFilter ? String(keywordFilter).trim().toLowerCase() : '';
+            for (let row of doc.querySelectorAll('tr[data-key]')) {
+                let link = row.querySelector('a');
+                if (!link) continue;
+                let href = link.attributes['href'] || '';
+                let idMatch = href.match(/\/manga\/(\d+)$/);
+                if (!idMatch) continue;
+                let id = idMatch[1].padStart(3, '0');
+                let title = link.text.trim();
+                let tds = row.querySelectorAll('td');
+                let author = tds[2] ? tds[2].text.trim() : '';
+                if (kw && !title.toLowerCase().includes(kw) && !author.toLowerCase().includes(kw)) {
+                    continue;
+                }
+                let lastTd = row.querySelector('td:last-child');
+                let updateTime = lastTd ? lastTd.text.trim() : '';
+                comics.push(new Comic({
+                    id: id,
+                    title: title,
+                    subtitle: author || undefined,
+                    cover: this.buildCoverUrl(id),
+                    tags: [
+                        tds[4] ? tds[4].text.trim() : '',
+                        tds[5] ? tds[5].text.trim() : '',
+                    ].filter(Boolean),
+                    description: updateTime ? `更新于: ${updateTime}` : ''
+                }));
+            }
+            return { comics, maxPage, hasLoginForm };
+        } finally {
+            doc.dispose();
+        }
+    }
+
+    parseEpPage(html) {
+        let doc = new HtmlDocument(html);
+        try {
+            let lastPageElement = doc.querySelector("li.last > a");
+            let maxPage = lastPageElement
+                ? parseInt(lastPageElement.attributes['data-page'], 10) + 1
+                : 1;
+            let imageElement = doc.querySelector("img#imgPic");
+            let src = imageElement ? String(imageElement.attributes['src'] || '').trim() : '';
+            return {
+                maxPage: Number.isFinite(maxPage) && maxPage > 0 ? maxPage : 1,
+                imageUrl: src ? this.resolveUrl(src) : '',
+            };
+        } finally {
+            doc.dispose();
+        }
     }
 
     account = {
@@ -42,7 +125,7 @@ class Baihehui extends ComicSource {
             Network.deleteCookies("https://www.yamibo.com");
             // 1. GET 登录页，保存 PHPSESSID 和 _csrf-frontend
             let resGet = await Network.get("https://www.yamibo.com/user/login", {
-                headers: { "User-Agent": "Mozilla/5.0" }
+                "User-Agent": "Mozilla/5.0"
             });
             if (resGet.status !== 200) throw "无法打开登录页";
 
@@ -61,10 +144,14 @@ class Baihehui extends ComicSource {
 
             // 2. 解析 CSRF token
             let doc = new HtmlDocument(resGet.body);
-            let csrf = doc
-                .querySelector('meta[name="csrf-token"]')
-                .attributes.content;
-            doc.dispose();
+            let csrf = "";
+            try {
+                csrf = doc
+                    .querySelector('meta[name="csrf-token"]')
+                    .attributes.content;
+            } finally {
+                doc.dispose();
+            }
 
             // 3. 构造编码后的表单
             let form = [
@@ -156,78 +243,78 @@ explore = [
         type: "singlePageWithMultiPart",
         load: async (page) => {
                 // 1. 拿到 HTML
-                let res = await Network.get("https://www.yamibo.com/site/manga");
+                let res = await Network.get(`${this.baseUrl}/site/manga`, this.headers);
                 if (res.status !== 200) {
                     throw `Invalid status code: ${res.status}`;
                 }
 
                 // 2. 解析文档
                 let doc = new HtmlDocument(res.body);
-
-                // 3. 通用解析单元函数
-                function parseItem(el) {
-                    let a = el.querySelector(".media-img") || el.querySelector("a.media-img");
-                    let href = a.attributes.href;
-                    let id = href.match(/\/manga\/(\d+)/)[1];
-                    // 从 style 中提取 url
-                    let style = a.attributes.style || "";
-                    let cover = `https://www.yamibo.com/coverm/000/000/${id}.jpg`;
-                    let title = el.querySelector("h3 a").text.trim();
-                    return new Comic({ id, title, cover });
-                }
-
-                // 4. 抓「编辑推荐」
-                let editor = [];
-                let editorEls = doc.querySelectorAll(".recommend-list .media-cell.horizontal");
-                for (let el of editorEls) {
-                    editor.push(parseItem(el));
-                }
-
-                // 5. 抓「最近更新」
-                let latest = [];
-                // 找到标题元素，再拿其后面的 <ul> 下的 .media-cell.vertical
-                let latestTitle = doc.querySelectorAll("h2.module-title")
-                    .find(e => e.text.includes("最近更新"));
-                if (latestTitle) {
-                    let ul = latestTitle.nextElementSibling;
-                    if (ul) {
-                        let items = ul.querySelectorAll(".media-cell.vertical");
-                        for (let el of items) latest.push(parseItem(el));
+                try {
+                    const self = this;
+                    // 3. 通用解析单元函数
+                    function parseItem(el) {
+                        let a = el.querySelector(".media-img") || el.querySelector("a.media-img");
+                        let href = a.attributes.href;
+                        let id = href.match(/\/manga\/(\d+)/)[1];
+                        let style = a.attributes.style || "";
+                        let cover = self.buildCoverUrl(id, style);
+                        let title = el.querySelector("h3 a").text.trim();
+                        return new Comic({ id, title, cover });
                     }
-                }
 
-                // 原创推荐
-                let original = [];
-                let originalTitle = doc.querySelectorAll("h2.module-title")
-                    .find(e => e.text.includes("原创推荐"));
-                if (originalTitle) {
-                    let ul = originalTitle.nextElementSibling;
-                    if (ul) {
-                        let items = ul.querySelectorAll(".media-cell.vertical");
-                        for (let el of items) original.push(parseItem(el));
+                    // 4. 抓「编辑推荐」
+                    let editor = [];
+                    let editorEls = doc.querySelectorAll(".recommend-list .media-cell.horizontal");
+                    for (let el of editorEls) {
+                        editor.push(parseItem(el));
                     }
-                }
 
-                // 6. 抓「同人推荐」
-                let fan = [];
-                let fanTitle = doc.querySelectorAll("h2.module-title")
-                    .find(e => e.text.includes("同人推荐"));
-                if (fanTitle) {
-                    let ul = fanTitle.nextElementSibling;
-                    if (ul) {
-                        let items = ul.querySelectorAll(".media-cell.vertical");
-                        for (let el of items) fan.push(parseItem(el));
+                    // 5. 抓「最近更新」
+                    let latest = [];
+                    let latestTitle = doc.querySelectorAll("h2.module-title")
+                        .find(e => e.text.includes("最近更新"));
+                    if (latestTitle) {
+                        let ul = latestTitle.nextElementSibling;
+                        if (ul) {
+                            let items = ul.querySelectorAll(".media-cell.vertical");
+                            for (let el of items) latest.push(parseItem(el));
+                        }
                     }
-                }
 
-                // 7. 清理并返回
-                doc.dispose();
-                return {
-                    "编辑推荐": editor,
-                    "最近更新": latest,
-                    "原创推荐": original,
-                    "同人推荐": fan
-                };
+                    // 原创推荐
+                    let original = [];
+                    let originalTitle = doc.querySelectorAll("h2.module-title")
+                        .find(e => e.text.includes("原创推荐"));
+                    if (originalTitle) {
+                        let ul = originalTitle.nextElementSibling;
+                        if (ul) {
+                            let items = ul.querySelectorAll(".media-cell.vertical");
+                            for (let el of items) original.push(parseItem(el));
+                        }
+                    }
+
+                    // 6. 抓「同人推荐」
+                    let fan = [];
+                    let fanTitle = doc.querySelectorAll("h2.module-title")
+                        .find(e => e.text.includes("同人推荐"));
+                    if (fanTitle) {
+                        let ul = fanTitle.nextElementSibling;
+                        if (ul) {
+                            let items = ul.querySelectorAll(".media-cell.vertical");
+                            for (let el of items) fan.push(parseItem(el));
+                        }
+                    }
+
+                    return {
+                        "编辑推荐": editor,
+                        "最近更新": latest,
+                        "原创推荐": original,
+                        "同人推荐": fan
+                    };
+                } finally {
+                    doc.dispose();
+                }
             }
     }
 ];
@@ -279,9 +366,7 @@ explore = [
             }
 
             // 发起请求
-            let res = await Network.get(url, {
-                headers: { "User-Agent": "Mozilla/5.0" }
-            });
+            let res = await Network.get(url, this.headers);
             if (res.status !== 200) {
                 throw `Invalid status code: ${res.status}`;
             }
@@ -289,131 +374,103 @@ explore = [
 
             // 解析 HTML
             let document = new HtmlDocument(res.body);
+            try {
+                // 获取最大页数
+                let lastPageElement = document.querySelector('li.last > a');
+                let maxPage = lastPageElement ? parseInt(lastPageElement.attributes['data-page'], 10) + 1 : 1;
 
-            // 获取最大页数
-            let lastPageElement = document.querySelector('li.last > a');
-            let maxPage = lastPageElement ? parseInt(lastPageElement.attributes['data-page']) + 1 : 1;
+                if (type == "a") {
+                    let mangaList = [];
+                    let rows = document.querySelectorAll('tr[data-key]');
+                    rows.forEach(row => {
+                        let link = row.querySelector('a');
+                        if (!link) return;
+                        let href = link.attributes['href'] || '';
+                        let idMatch = href.match(/\/manga\/(\d+)$/);
+                        if (!idMatch) return;
+                        let id = idMatch[1].padStart(3, '0');
+                        let title = link.text.trim();
+                        let tds = row.querySelectorAll('td');
+                        let tags = [
+                            tds[4] ? tds[4].text.trim() : '',
+                            tds[5] ? tds[5].text.trim() : '',
+                        ].filter(Boolean);
+                        let updateTime = tds[8] ? tds[8].text.trim() : '';
 
+                        mangaList.push(new Comic({
+                            id: id,
+                            title: title,
+                            cover: this.buildCoverUrl(id),
+                            tags: tags,
+                            description: updateTime ? `更新于: ${updateTime}` : ''
+                        }));
+                    });
 
-            // 分类解析、
-            if (type == "a") {
-                let mangaList = [];
-                // 获取所有漫画行
-                let rows = document.querySelectorAll('tr[data-key]');
-
-                rows.forEach(row => {
-                    // 提取信息
-                    let href = row.querySelector('a').attributes['href'];
-                    // 提取最后的数字作为 id
-                    let rawId = href.match(/\/manga\/(\d+)$/)[1];
-
-                    // 补零处理 - 确保id是3位数
-                    let id = rawId.padStart(3, '0');
-                    let title = row.querySelector('a').text;
-                    let author = row.querySelectorAll('td')[2].text;
-
-                    // 获取标签
-                    let tags = [
-                        row.querySelectorAll('td')[4].text, // 作品分类(原创/同人)
-                        row.querySelectorAll('td')[5].text  // 连载状态
-                    ];
-
-                    // 获取更新时间作为描述
-                    let updateTime = row.querySelectorAll('td')[8].text;
-
-                    // 构建漫画对象
-                    let manga = {
-                        id: id,
-                        title: title,
-                        cover: `https://www.yamibo.com/coverm/000/000/${id}.jpg`, // 默认封面
-                        tags: tags,
-                        description: `更新于: ${updateTime}`
+                    return {
+                        comics: mangaList,
+                        maxPage: maxPage
                     };
+                } else if (type == "b") {
+                    let mangaList = [];
+                    let rows = document.querySelectorAll('tr[data-key]');
+                    rows.forEach(row => {
+                        let link = row.querySelector('a');
+                        if (!link) return;
+                        let href = link.attributes['href'] || '';
+                        let idMatch = href.match(/\/manga\/(\d+)$/);
+                        if (!idMatch) return;
+                        let id = idMatch[1].padStart(3, '0');
+                        let title = link.text.trim();
+                        let tds = row.querySelectorAll('td');
+                        let tags = [
+                            tds[3] ? tds[3].text.replace(/\[|\]/g, '').trim() : '',
+                            tds[4] ? tds[4].text.trim() : '',
+                        ].filter(Boolean);
+                        let updateTime = tds[6] ? tds[6].text.trim() : '';
 
-                    mangaList.push(manga);
-                });
+                        mangaList.push(new Comic({
+                            id: id,
+                            title: title,
+                            cover: this.buildCoverUrl(id),
+                            tags: tags,
+                            description: updateTime
+                        }));
+                    });
 
-                return {
-                    comics: mangaList,
-                    maxPage: maxPage // 从分页信息可以看出总共5页
-                };
-            } else if (type == "b") {
-                let mangaList = [];
-                // 获取所有漫画行
-                let rows = document.querySelectorAll('tr[data-key]');
-                rows.forEach(row => {
-                    // 提取信息
-                    let href = row.querySelector('a').attributes['href'];
-                    // 提取最后的数字作为 id
-                    let rawId = href.match(/\/manga\/(\d+)$/)[1];
-                    // 补零处理 - 确保id是3位数
-                    let id = rawId.padStart(3, '0');
-                    let title = row.querySelector('a').text;
-                    let author = row.querySelectorAll('td')[2].text;
-
-                    // 获取标签
-                    let tags = [
-                        row.querySelectorAll('td')[3].text.replace(/\[|\]/g, ''), // 作品分类 (去掉方括号)
-                        row.querySelectorAll('td')[4].text // 连载状态
-                    ];
-
-                    // 获取更新时间作为描述
-                    let updateTime = row.querySelectorAll('td')[6].text;
-
-                    // 构建封面 URL
-                    let cover = `https://www.yamibo.com/coverm/000/000/${id}.jpg`;
-
-                    // 构建漫画对象
-                    let manga = {
-                        id: id,
-                        title: title,
-                        cover: cover, // 使用有效封面或默认封面
-                        tags: tags,
-                        description: `${updateTime}`
+                    return {
+                        comics: mangaList,
+                        maxPage: maxPage
                     };
+                } else {
+                    let mangaList = [];
+                    let rows = document.querySelectorAll('tr[data-key]');
+                    rows.forEach(row => {
+                        let link = row.querySelector('a');
+                        if (!link) return;
+                        let href = link.attributes['href'] || '';
+                        let idMatch = href.match(/\/manga\/(\d+)$/);
+                        if (!idMatch) return;
+                        let id = idMatch[1].padStart(3, '0');
+                        let title = link.text.trim();
+                        let lastTd = row.querySelector('td:last-child');
+                        let updateTime = lastTd ? lastTd.text.trim() : '';
 
-                    mangaList.push(manga);
-                });
+                        mangaList.push(new Comic({
+                            id: id,
+                            title: title,
+                            cover: this.buildCoverUrl(id),
+                            tags: [],
+                            description: updateTime ? `更新于: ${updateTime}` : ''
+                        }));
+                    });
 
-                return {
-                    comics: mangaList,
-                    maxPage: maxPage // 从分页信息可以看出总共8页
-                };
-            } else {
-                let mangaList = [];
-                // 获取所有漫画行
-                let rows = document.querySelectorAll('tr[data-key]');
-                rows.forEach(row => {
-                    // 提取信息
-                    let href = row.querySelector('a').attributes['href'];
-                    // 提取最后的数字作为 id
-                    let rawId = href.match(/\/manga\/(\d+)$/)[1];
-                    // 补零处理 - 确保id是3位数
-                    let id = rawId.padStart(3, '0');
-                    let title = row.querySelector('a').text;
-
-                    // 获取更新时间作为描述
-                    let updateTime = row.querySelector('td:last-child').text.trim();
-
-                    // 构建封面 URL
-                    let cover = `https://www.yamibo.com/coverm/000/000/${id}.jpg`;
-
-                    // 构建漫画对象
-                    let manga = {
-                        id: id,
-                        title: title,
-                        cover: cover, // 使用有效封面或默认封面
-                        tags: [],
-                        description: `更新于: ${updateTime}`
+                    return {
+                        comics: mangaList,
+                        maxPage: maxPage
                     };
-
-                    mangaList.push(manga);
-                });
-
-                return {
-                    comics: mangaList,
-                    maxPage: maxPage // 从分页信息可以看出总共8页
-                };
+                }
+            } finally {
+                document.dispose();
             }
         }
     }
@@ -428,56 +485,57 @@ explore = [
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
-            let url = `https://www.yamibo.com/search/manga?SearchForm%5Bkeyword%5D=${encodeURIComponent(keyword)}&page=${page}`;
-    let res = await Network.get(url, {
-        headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
-        }
-    });
+            const p = Math.max(1, Number(page || 1));
+            const q = String(keyword || '').trim();
+            let url = `${this.baseUrl}/search/manga?SearchForm%5Bkeyword%5D=${encodeURIComponent(q)}&page=${p}`;
+            let res = await Network.get(url, {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
+            });
 
-    if (res.status !== 200) {
-        throw `Invalid status code: ${res.status}`;
-    }
+            if (res.status !== 200) {
+                throw `Invalid status code: ${res.status}`;
+            }
 
-    let document = new HtmlDocument(res.body);
-    // 获取最大页数
-    let lastPageElement = document.querySelector('li.last > a');
-    let maxPage = lastPageElement ? parseInt(lastPageElement.attributes['data-page']) + 1 : 1;
-    // 提取漫画列表
-    let mangaList = [];
-                // 获取所有漫画行
-                let rows = document.querySelectorAll('tr[data-key]');
-                rows.forEach(row => {
-                    // 提取信息
-                    let href = row.querySelector('a').attributes['href'];
-                    // 提取最后的数字作为 id
-                    let rawId = href.match(/\/manga\/(\d+)$/)[1];
-                    // 补零处理 - 确保id是3位数
-                    let id = rawId.padStart(3, '0');
-                    let title = row.querySelector('a').text;
-
-                    // 获取更新时间作为描述
-                    let updateTime = row.querySelector('td:last-child').text.trim();
-
-                    // 构建封面 URL
-                    let cover = `https://www.yamibo.com/coverm/000/000/${id}.jpg`;
-
-                    // 构建漫画对象
-                    let manga = {
-                        id: id,
-                        title: title,
-                        cover: cover, // 使用有效封面或默认封面
-                        tags: [],
-                        description: `更新于: ${updateTime}`
-                    };
-
-                    mangaList.push(manga);
-                });
-
+            let parsed = this.parseListRows(res.body, '');
+            if (!parsed.hasLoginForm || parsed.comics.length > 0) {
                 return {
-                    comics: mangaList,
-                    maxPage: maxPage // 从分页信息可以看出总共8页
+                    comics: parsed.comics,
+                    maxPage: parsed.maxPage
                 };
+            }
+
+            // Unauthenticated /search/manga redirects to /user/login; scan public /manga/list pages instead
+            if (p > 1) {
+                return { comics: [], maxPage: 1 };
+            }
+            let firstRes = await Network.get(`${this.baseUrl}/manga/list?page=1&per-page=50`, this.headers);
+            if (firstRes.status !== 200) {
+                throw `Invalid status code: ${firstRes.status}`;
+            }
+            let firstParsed = this.parseListRows(firstRes.body, q);
+            let allComics = firstParsed.comics.slice();
+            let totalPages = Math.min(firstParsed.maxPage || 1, 10);
+            if (totalPages > 1) {
+                const searchBatchSize = 3;
+                for (let start = 2; start <= totalPages; start += searchBatchSize) {
+                    let pageUrls = [];
+                    for (let i = start; i < start + searchBatchSize && i <= totalPages; i++) {
+                        pageUrls.push(`${this.baseUrl}/manga/list?page=${i}&per-page=50`);
+                    }
+                    let restResponses = await Promise.all(
+                        pageUrls.map((u) => Network.get(u, this.headers).catch(() => null))
+                    );
+                    for (let r of restResponses) {
+                        if (!r || r.status !== 200) continue;
+                        let pageParsed = this.parseListRows(r.body, q);
+                        for (let c of pageParsed.comics) allComics.push(c);
+                    }
+                }
+            }
+            return {
+                comics: allComics,
+                maxPage: 1
+            };
         },
 
         /**
@@ -507,72 +565,74 @@ explore = [
          * @returns {Promise<ComicDetails>}
          */
         loadInfo: async (id) => {
-            let res = await Network.get(`${this.baseUrl}/manga/${id}`);
+            let detailUrl = `${this.baseUrl}/manga/${id}`;
+            let res = await Network.get(detailUrl, this.headers);
             if (res.status !== 200) {
                 throw `Invalid status code: ${res.status}`;
             }
 
             let document = new HtmlDocument(res.body);
+            try {
+                let titleEl = document.querySelector("h3.col-md-12");
+                let title = titleEl ? titleEl.text.trim() : "";
 
-            // 提取漫画标题
-            let title = document.querySelector("h3.col-md-12").text.trim();
+                let coverEl = document.querySelector("div.col-md-3 img.img-responsive");
+                let cover = this.buildCoverUrl(id, coverEl ? coverEl.attributes["src"] : "");
 
-            // 提取封面图片
-            let cover = "https://www.yamibo.com/coverm/000/000/" + id + ".jpg";
+                let author = "";
+                let updateTime = "";
+                document.querySelectorAll("p").forEach(p => {
+                    let t = p.text.trim();
+                    if (t.startsWith("作者")) {
+                        author = t.replace(/^作者[:：\s]*/, "").trim();
+                    } else if (t.startsWith("更新时间")) {
+                        updateTime = t.replace(/^更新时间[:：\s]*/, "").trim();
+                    }
+                });
 
-            // 提取作者信息
-            let author = "";
-            document.querySelectorAll("p").forEach(p => {
-                if (p.text.includes("作者：")) {
-                    author = p.text.replace("作者：", "").trim();
-                }
-            });
+                let tags = [];
+                document.querySelectorAll("a.label.label-ntype, a.label.label-tag").forEach(tag => {
+                    let txt = tag.text.trim();
+                    if (txt && !tags.includes(txt)) tags.push(txt);
+                });
 
-            // 提取标签
-            let tags = [];
-            document.querySelectorAll("a.label.label-ntype").forEach(tag => {
-                tags.push(tag.text.trim());
-            });
+                let descEl =
+                    document.querySelector("#w0-collapse1 div.panel-body") ||
+                    document.querySelector("div.panel-collapse > div.panel-body");
+                let description = descEl ? descEl.text.trim() : "";
 
-            // 提取更新时间
-            let updateTime = "";
-            document.querySelectorAll("p").forEach(p => {
-                if (p.text.includes("更新时间：")) {
-                    updateTime = p.text.replace("更新时间：", "").trim();
-                }
-            });
+                let chapters = new Map();
+                document.querySelectorAll("div[data-key]").forEach(chapter => {
+                    let chapterKey = chapter.attributes['data-key'];
+                    let a = chapter.querySelector("a");
+                    if (chapterKey && a) {
+                        chapters.set(chapterKey, a.text.trim());
+                    }
+                });
 
-            // 提取简介
-            //let description = document.querySelector("div.panel-body > div.panel-collapse > div.panel-body").text.trim();
-            let description = "";
+                let tagMap = {};
+                if (author) tagMap["作者"] = [author];
+                if (updateTime) tagMap["更新"] = [updateTime];
+                if (tags.length > 0) tagMap["标签"] = tags;
 
-            // 提取章节信息
-            let chapters = new Map();
-            document.querySelectorAll("div[data-key]").forEach(chapter => {
-                let chapterKey = chapter.attributes['data-key']; // 获取 data-key 值
-                let chapterTitle = chapter.querySelector("a").text.trim(); // 获取章节标题
-                chapters.set(chapterKey, chapterTitle); // 将 data-key 和章节标题存入 Map
-            });
-
-            return {
-                title: title,
-                cover: cover,
-                description: description,
-                tags: {
-                    "作者": [author],
-                    "更新": [updateTime],
-                    "标签": tags
-                },
-                chapters: chapters
-            };
-
+                return new ComicDetails({
+                    title: title,
+                    subtitle: author || undefined,
+                    cover: cover,
+                    description: description,
+                    tags: tagMap,
+                    chapters: chapters,
+                    updateTime: updateTime || undefined,
+                    url: detailUrl
+                });
+            } finally {
+                document.dispose();
+            }
         },
         loadComments: async (comicId, subId, page, replyTo) => {
             let url = `${this.baseUrl}/manga/${comicId}?dp-1-page=${page}`;
             let res = await Network.get(url, {
-                headers: {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
-                }
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
             });
 
             if (res.status !== 200) {
@@ -580,91 +640,99 @@ explore = [
             }
 
             let document = new HtmlDocument(res.body);
+            try {
+                let panelEl = document.querySelector("div.panel-body");
+                let totalCommentsMatch = panelEl ? panelEl.text.match(/共(\d+)篇/) : null;
+                let totalComments = totalCommentsMatch ? parseInt(totalCommentsMatch[1], 10) : 0;
 
-            // 提取评论总数
-            let totalCommentsMatch = document.querySelector("div.panel-body").text.match(/共(\d+)篇/);
-            let totalComments = totalCommentsMatch ? parseInt(totalCommentsMatch[1]) : 0;
+                let comments = [];
+                document.querySelectorAll("div.post.row").forEach(post => {
+                    let userName = post.querySelector("span.cmt-username > a").text.trim();
+                    let avatar = this.resolveUrl(post.querySelector("a > img.cmt-avatar").attributes['src']);
+                    let content = post.querySelector("div.row > p").text.trim();
+                    let time = post.querySelector("span.description").text.replace("在 ", "").trim();
+                    let replyCountMatch = post.querySelector("a.btn.btn-sm").text.match(/(\d+) 条回复/);
+                    let replyCount = replyCountMatch ? parseInt(replyCountMatch[1], 10) : 0;
+                    let id = post.querySelector("button.btn_reply").attributes['pid'];
 
-            // 提取评论列表
-            let comments = [];
-            document.querySelectorAll("div.post.row").forEach(post => {
-                let userName = post.querySelector("span.cmt-username > a").text.trim();
-                let avatar = "https://www.yamibo.com/" + post.querySelector("a > img.cmt-avatar").attributes['src'];
-                let content = post.querySelector("div.row > p").text.trim();
-                let time = post.querySelector("span.description").text.replace("在 ", "").trim();
-                let replyCountMatch = post.querySelector("a.btn.btn-sm").text.match(/(\d+) 条回复/);
-                let replyCount = replyCountMatch ? parseInt(replyCountMatch[1]) : 0;
-                let id = post.querySelector("button.btn_reply").attributes['pid'];
-
-                comments.push({
-                    userName: userName,
-                    avatar: avatar,
-                    content: content,
-                    time: time,
-                    replyCount: replyCount,
-                    id: id
+                    comments.push({
+                        userName: userName,
+                        avatar: avatar,
+                        content: content,
+                        time: time,
+                        replyCount: replyCount,
+                        id: id
+                    });
                 });
-            });
 
-            // 计算最大页数
-            let maxPageElement = document.querySelector("li.last > a");
-            let maxPage = maxPageElement ? parseInt(maxPageElement.attributes['data-page']) + 1 : 1;
+                let maxPageElement = document.querySelector("li.last > a");
+                let maxPage = maxPageElement ? parseInt(maxPageElement.attributes['data-page'], 10) + 1 : 1;
+
+                return {
+                    comments: comments,
+                    totalComments: totalComments,
+                    maxPage: maxPage
+                };
+            } finally {
+                document.dispose();
+            }
+        },
+
+        loadEp: async (comicId, epId) => {
+            let baseUrl = `${this.baseUrl}/manga/view-chapter?id=${epId}`;
+            let epHeaders = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0",
+                "Referer": `${this.baseUrl}/manga/${comicId}`
+            };
+            let firstRes = await Network.get(`${baseUrl}&page=1`, epHeaders);
+            if (firstRes.status !== 200) {
+                throw `Invalid status code: ${firstRes.status}`;
+            }
+
+            let first = this.parseEpPage(firstRes.body);
+            if (!first.imageUrl) {
+                throw `Image not found on page 1.`;
+            }
+
+            let maxPage = first.maxPage;
+            let images = [first.imageUrl];
+            if (maxPage > 1) {
+                const batchSize = 3;
+                for (let start = 2; start <= maxPage; start += batchSize) {
+                    let pageNums = [];
+                    for (let p = start; p < start + batchSize && p <= maxPage; p++) {
+                        pageNums.push(p);
+                    }
+                    let responses = await Promise.all(
+                        pageNums.map((p) => Network.get(`${baseUrl}&page=${p}`, epHeaders))
+                    );
+                    for (let i = 0; i < responses.length; i++) {
+                        let pageRes = responses[i];
+                        let page = pageNums[i];
+                        if (pageRes.status !== 200) {
+                            throw `Invalid status code on page ${page}: ${pageRes.status}`;
+                        }
+                        let parsed = this.parseEpPage(pageRes.body);
+                        if (!parsed.imageUrl) {
+                            throw `Image not found on page ${page}.`;
+                        }
+                        images.push(parsed.imageUrl);
+                    }
+                }
+            }
 
             return {
-                comments: comments,
-                totalComments: totalComments,
+                images: images,
                 maxPage: maxPage
             };
         },
 
-        loadEp: async (comicId, epId) => {
-            let baseUrl = `https://www.yamibo.com/manga/view-chapter?id=${epId}`;
-    let res = await Network.get(`${baseUrl}&page=1`, {
-        headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
-        }
-    });
+        onImageLoad: (url, comicId, epId) => {
+            return { headers: this.headers };
+        },
 
-    if (res.status !== 200) {
-        throw `Invalid status code: ${res.status}`;
-    }
-
-    let document = new HtmlDocument(res.body);
-
-    // 提取最大页数
-    let lastPageElement = document.querySelector("li.last > a");
-    let maxPage = lastPageElement ? parseInt(lastPageElement.attributes['data-page']) + 1 : 1;
-
-    let images = [];
-
-    // 循环抓取所有页面的图片
-    for (let page = 1; page <= maxPage; page++) {
-        let pageUrl = `${baseUrl}&page=${page}`;
-        let pageRes = await Network.get(pageUrl, {
-            headers: {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
-            }
-        });
-
-        if (pageRes.status !== 200) {
-            throw `Invalid status code on page ${page}: ${pageRes.status}`;
-        }
-
-        let pageDocument = new HtmlDocument(pageRes.body);
-
-        // 提取图片 URL
-        let imageElement = pageDocument.querySelector("img#imgPic");
-        if (!imageElement) {
-            throw `Image not found on page ${page}.`;
-        }
-        let imageUrl = imageElement.attributes['src'];
-        images.push(imageUrl);
-    }
-
-    return {
-        images: images, // 所有页面的图片 URL
-        maxPage: maxPage
-    };
+        onThumbnailLoad: (url) => {
+            return { headers: this.headers };
         },
 
         // enable tags translate

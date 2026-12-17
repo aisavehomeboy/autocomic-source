@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.6"
+    version = "1.0.7"
 
     minAppVersion = "1.0.0"
 
@@ -26,10 +26,12 @@ class Picacg extends ComicSource {
         let nonce = uuid.replace(/-/g, '')
         let time = (new Date().getTime() / 1000).toFixed(0)
         let signature = this.createSignature(path, nonce, time, method.toUpperCase())
+        let rawChannel = this.loadSetting('appChannel');
+        let appChannel = (!rawChannel || rawChannel === '3') ? '2' : rawChannel;
         return {
             "api-key": "C69BAF41DA5ABD1FFEDC6D2FEA56B",
             "accept": "application/vnd.picacomic.com.v1+json",
-            "app-channel": this.loadSetting('appChannel') || "3",
+            "app-channel": appChannel,
             "authorization": token ?? "",
             "time": time,
             "nonce": nonce,
@@ -37,7 +39,7 @@ class Picacg extends ComicSource {
             "app-uuid": "defaultUuid",
             "image-quality": this.loadSetting('imageQuality') || "original",
             "app-platform": "android",
-            "app-build-version": "45",
+            "app-build-version": "44",
             "Content-Type": "application/json; charset=UTF-8",
             "user-agent": "okhttp/3.8.1",
             "version": "v1.5.4",
@@ -88,6 +90,17 @@ class Picacg extends ComicSource {
         registerWebsite: "https://manhuabika.com/pregister/?"
     }
 
+    getBlocklist() {
+        const raw = this.loadSetting('blockGenres') || '';
+        return raw.split(',').map(s => s.trim()).filter(Boolean);
+    }
+
+    filterBlocked(comics) {
+        const blocklist = this.getBlocklist();
+        if (blocklist.length === 0) return comics;
+        return comics.filter(c => !(c.tags || []).some(t => blocklist.includes(t)));
+    }
+
     parseComic(comic) {
         let tags = []
         tags.push(...(comic.tags ?? []))
@@ -131,7 +144,7 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics
+                    comics: this.filterBlocked(comics)
                 }
             }
         },
@@ -162,7 +175,8 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics
+                    comics: this.filterBlocked(comics),
+                    maxPage: data.data.comics.pages
                 }
             }
         },
@@ -193,7 +207,7 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics
+                    comics: this.filterBlocked(comics)
                 }
             }
         },
@@ -224,7 +238,7 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics
+                    comics: this.filterBlocked(comics)
                 }
             }
         },
@@ -255,7 +269,7 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics
+                    comics: this.filterBlocked(comics)
                 }
             }
         }
@@ -272,7 +286,7 @@ class Picacg extends ComicSource {
                 type: "fixed",
                 categories: [
                     "大家都在看",
-                    "大濕推薦",
+                    "牛牛不哭",
                     "那年今天",
                     "官方都在看",
                     "嗶咔漢化",
@@ -342,7 +356,7 @@ class Picacg extends ComicSource {
                 comics.push(this.parseComic(c))
             })
             return {
-                comics: comics,
+                comics: this.filterBlocked(comics),
                 maxPage: data.data.comics.pages
             }
         },
@@ -384,7 +398,7 @@ class Picacg extends ComicSource {
                     comics.push(this.parseComic(c))
                 })
                 return {
-                    comics: comics,
+                    comics: this.filterBlocked(comics),
                     maxPage: 1
                 }
             }
@@ -422,7 +436,7 @@ class Picacg extends ComicSource {
                 comics.push(this.parseComic(c))
             })
             return {
-                comics: comics,
+                comics: this.filterBlocked(comics),
                 maxPage: data.data.comics.pages
             }
         },
@@ -500,7 +514,6 @@ class Picacg extends ComicSource {
             let epsLoader = async () => {
                 let eps = new Map();
                 let i = 1;
-                let j = 1;
                 let allEps = [];
                 while (true) {
                     let res = await Network.get(
@@ -519,8 +532,7 @@ class Picacg extends ComicSource {
                 }
                 allEps.sort((a, b) => a.order - b.order);
                 allEps.forEach(e => {
-                    eps.set(j.toString(), e.title);
-                    j++;
+                    eps.set(e.order.toString(), e.title);
                 });
                 return eps;
             }
@@ -547,8 +559,9 @@ class Picacg extends ComicSource {
                 if (e === 'Invalid status code: 401') {
                     await this.account.reLogin();
                     [info, eps, related] = await Promise.all([infoLoader(), epsLoader(), relatedLoader()]);
+                } else {
+                    throw e
                 }
-                throw e
             }
             let tags = {}
             if(info.author) {
@@ -588,6 +601,13 @@ class Picacg extends ComicSource {
                     `${this.loadSetting('base_url')}/comics/${comicId}/order/${epId}/pages?page=${i}`,
                     this.buildHeaders('GET', `comics/${comicId}/order/${epId}/pages?page=${i}`, this.loadData('token'))
                 )
+                if (res.status === 401) {
+                    await this.account.reLogin();
+                    res = await Network.get(
+                        `${this.loadSetting('base_url')}/comics/${comicId}/order/${epId}/pages?page=${i}`,
+                        this.buildHeaders('GET', `comics/${comicId}/order/${epId}/pages?page=${i}`, this.loadData('token'))
+                    )
+                }
                 if (res.status !== 200) {
                     throw 'Invalid status code: ' + res.status
                 }
@@ -738,6 +758,16 @@ class Picacg extends ComicSource {
                     keyword: tag,
                 }
             }
+        },
+        link: {
+            domains: ["manhuabika.com", "www.manhuabika.com", "picacomic.com"],
+            linkToId: (url) => {
+                const match = url.match(/^https?:\/\/[^/]+\/([^?#]+)/i);
+                if (!match) return null;
+                const segments = match[1].split('/').filter(Boolean);
+                if (segments[0] !== 'comic') return null;
+                return segments[1] === 'reader' ? (segments[2] || null) : (segments[1] || null);
+            }
         }
     }
 
@@ -754,6 +784,9 @@ class Picacg extends ComicSource {
             options: [
                 {
                     value: 'original',
+                },
+                {
+                    value: 'high',
                 },
                 {
                     value: 'medium'
@@ -774,11 +807,14 @@ class Picacg extends ComicSource {
                 {
                     value: '2'
                 },
-                {
-                    value: '3'
-                }
             ],
-            default: '3',
+            default: '2',
+        },
+        'blockGenres': {
+            type: 'input',
+            title: '屏蔽词列表',
+            validator: null,
+            default: '',
         },
         'favoriteSort': {
             type: 'select',

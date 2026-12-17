@@ -4,13 +4,19 @@ class ManHuaGui extends ComicSource {
 
   key = "ManHuaGui";
 
-  version = "1.2.1";
+  version = "1.2.2";
 
   minAppVersion = "1.4.0";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/manhuagui.js";
 
-  baseUrl = "https://www.manhuagui.com";
+  get baseUrl() {
+    return this.loadSetting("base_url") || "https://www.manhuagui.com";
+  }
+
+  get imageServer() {
+    return this.loadSetting("image_server") || "https://i.hamreus.com";
+  }
 
   account = {
     login: async (username, password) => {
@@ -77,27 +83,33 @@ class ManHuaGui extends ComicSource {
   }
 
   async getHtml(url) {
-    let mhg_cookie = this.loadData("mhg_cookie");
+    let mhg_cookie = this.loadData("mhg_cookie") || "";
+    let showR18 = this.loadSetting("showR18") === true;
+    let cookieParts = [];
+    if (mhg_cookie) cookieParts.push(mhg_cookie);
+    if (showR18 && !mhg_cookie.includes("isAdult=1")) {
+      cookieParts.push("isAdult=1");
+    }
     let headers = {
       accept:
       "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-      "accept-language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",
+      "accept-language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
       "cache-control": "no-cache",
       pragma: "no-cache",
       priority: "u=0, i",
-      "sec-ch-ua":
-        '"Microsoft Edge";v="137", "Chromium";v="137", "Not/A)Brand";v="24"',
-      "sec-ch-ua-mobile": "?0",
-      "sec-ch-ua-platform": '"Windows"',
+      "user-agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
       "sec-fetch-dest": "document",
       "sec-fetch-mode": "navigate",
       "sec-fetch-site": "same-origin",
       "sec-fetch-user": "?1",
       "upgrade-insecure-requests": "1",
-      Referer: "https://www.manhuagui.com/",
+      Referer: `${this.baseUrl}/`,
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      cookie: mhg_cookie
     };
+    if (cookieParts.length > 0) {
+      headers.cookie = cookieParts.join("; ");
+    }
     let res = await Network.get(url, headers);
     if (res.status !== 200) {
       throw "Invalid status code: " + res.status;
@@ -140,11 +152,12 @@ class ManHuaGui extends ComicSource {
 
   parseComic(e) {
     let simple = this.parseSimpleComic(e);
+    if (!simple) return null;
     let sl = e.querySelector(".sl");
     let status = sl ? "连载" : "完结";
-    let tmp = e.querySelector(".updateon").childNodes;
-    let update = tmp[0].replace("更新于：", "").trim();
-    let tags = [status, update];
+    let updateEl = e.querySelector(".updateon");
+    let update = updateEl ? updateEl.text.replace(/更新[于於]：/, "").trim() : "";
+    let tags = [status, update].filter(Boolean);
 
     return new Comic({
       id: simple.id,
@@ -152,7 +165,6 @@ class ManHuaGui extends ComicSource {
       cover: simple.cover,
       description: simple.description,
       tags,
-      author,
     });
   }
   /**
@@ -473,34 +485,38 @@ class ManHuaGui extends ComicSource {
        */
       load: async (page) => {
         let document = await this.getHtml(this.baseUrl);
-        let parts = [];
+        try {
+          let parts = [];
 
-        // 1. 热门漫画最新更新
-        let updateSection = document.querySelector(".update-cont");
-        if (updateSection) {
-          let updateComics = [];
-          let uls = updateSection.querySelectorAll("ul");
-          for (let ul of uls) {
-            let comics = ul.querySelectorAll("li").map(e => this.parseSimpleComic(e)).filter(c => c);
-            updateComics.push(...comics);
+          // 1. 热门漫画最新更新
+          let updateSection = document.querySelector(".update-cont");
+          if (updateSection) {
+            let updateComics = [];
+            let uls = updateSection.querySelectorAll("ul");
+            for (let ul of uls) {
+              let comics = ul.querySelectorAll("li").map(e => this.parseSimpleComic(e)).filter(c => c);
+              updateComics.push(...comics);
+            }
+            if (updateComics.length > 0) {
+              parts.push({ title: "热门漫画最新更新", comics: updateComics });
+            }
           }
-          if (updateComics.length > 0) {
-            parts.push({ title: "热门漫画最新更新", comics: updateComics });
+
+          // 2. tab 板块（热门连载漫画、经典完结漫画、最新上架漫画、2020新番漫画）
+          let tabTitles = document.querySelectorAll("#cmt-tab li");
+          let tabParts = document.querySelectorAll("#cmt-cont ul.cover-list");
+          for (let i = 0; i < tabTitles.length && i < tabParts.length; i++) {
+            let title = tabTitles[i].text.trim();
+            let comics = tabParts[i].querySelectorAll("li").map(e => this.parseSimpleComic(e)).filter(c => c);
+            if (comics.length > 0) {
+              parts.push({ title, comics });
+            }
           }
+
+          return parts;
+        } finally {
+          document.dispose();
         }
-
-        // 2. tab 板块（热门连载漫画、经典完结漫画、最新上架漫画、2020新番漫画）
-        let tabTitles = document.querySelectorAll("#cmt-tab li");
-        let tabParts = document.querySelectorAll("#cmt-cont ul.cover-list");
-        for (let i = 0; i < tabTitles.length; i++) {
-          let title = tabTitles[i].text.trim();
-          let comics = tabParts[i].querySelectorAll("li").map(e => this.parseSimpleComic(e)).filter(c => c);
-          if (comics.length > 0) {
-            parts.push({ title, comics });
-          }
-        }
-
-        return parts;
       },
       loadNext(next) {},
     },
@@ -627,21 +643,24 @@ class ManHuaGui extends ComicSource {
       // 字符串之间用“_”连接，空字符串除外
       let params = [area, genre, age, status].filter((e) => e != "").join("_");
 
-      let url = `${this.baseUrl}/list/${params}/${sort}_p${page}.html`;
+      let url = `${this.baseUrl}/list/${params ? params + "/" : ""}${sort}_p${page}.html`;
 
       let document = await this.getHtml(url);
-      let maxPage = document
-        .querySelector(".result-count")
-        .querySelectorAll("strong")[1].text;
-      maxPage = parseInt(maxPage);
-      let comics = document
-        .querySelectorAll("#contList > li")
-        .map((e) => this.parseSimpleComic(e))
-        .filter((comic) => comic !== null); // 过滤掉 null 值
-      return {
-        comics,
-        maxPage,
-      };
+      try {
+        let strongs = document.querySelector(".result-count")?.querySelectorAll("strong") || [];
+        let maxPage = strongs.length > 1 ? parseInt(strongs[1].text, 10) : (document.querySelector("span.current + a") ? page + 1 : page);
+        if (isNaN(maxPage) || maxPage < 1) maxPage = 1;
+        let comics = document
+          .querySelectorAll("#contList > li")
+          .map((e) => this.parseSimpleComic(e))
+          .filter((comic) => comic !== null); // 过滤掉 null 值
+        return {
+          comics,
+          maxPage,
+        };
+      } finally {
+        document.dispose();
+      }
     },
     // provide options for category comic loading
     optionList: [
@@ -688,20 +707,22 @@ class ManHuaGui extends ComicSource {
        * @returns {Promise<{comics: Comic[], maxPage: number}>}
        */
       load: async (option, page) => {
-        let url = `${this.baseUrl}/list/${option}_p${page}.html`;
+        let url = `${this.baseUrl}/list/${option ? option + "_" : ""}p${page}.html`;
         let document = await this.getHtml(url);
-        let maxPage = document
-          .querySelector(".result-count")
-          .querySelectorAll("strong")[1].text;
-        maxPage = parseInt(maxPage);
-        let comics = document
-          .querySelector("#contList")
-          .querySelectorAll("li")
-          .map((e) => this.parseComic(e));
-        return {
-          comics,
-          maxPage,
-        };
+        try {
+          let strongs = document.querySelector(".result-count")?.querySelectorAll("strong") || [];
+          let maxPage = strongs.length > 1 ? parseInt(strongs[1].text, 10) : 1;
+          if (isNaN(maxPage) || maxPage < 1) maxPage = 1;
+          let comics = (document.querySelector("#contList")?.querySelectorAll("li") || [])
+            .map((e) => this.parseComic(e))
+            .filter((comic) => comic !== null);
+          return {
+            comics,
+            maxPage,
+          };
+        } finally {
+          document.dispose();
+        }
       },
     },
   };
@@ -716,51 +737,51 @@ class ManHuaGui extends ComicSource {
       // 获取漫画链接和ID
       let linkElement = item.querySelector(".book-detail dl dt a");
       if (!linkElement) return null;
-      
+
       let url = linkElement.attributes["href"];
       let id = url.split("/")[2];
       let title = linkElement.text.trim();
-      
+
       // 获取封面图片
       let coverElement = item.querySelector(".book-cover .bcover img");
       let cover = coverElement ? coverElement.attributes["src"] : null;
       if (cover) {
         cover = cover.startsWith("//") ? `https:${cover}` : cover;
       }
-      
+
       // 获取更新状态和描述
       let statusElement = item.querySelector(".tags.status span .red");
       let status = statusElement ? statusElement.text.trim() : "";
-      
+
       let updateElement = item.querySelector(".tags.status span .red:nth-child(2)");
       let updateTime = updateElement ? updateElement.text.trim() : "";
-      
+
       // 获取评分信息
       let scoreElement = item.querySelector(".book-score .score-avg strong");
       let score = scoreElement ? scoreElement.text.trim() : "";
-      
+
       // 获取作者信息
       let authorElements = item.querySelectorAll(".tags a[href*='/author/']");
-      let author = authorElements.length > 0 
-        ? authorElements.map(a => a.text.trim()).join(", ") 
+      let author = authorElements.length > 0
+        ? authorElements.map(a => a.text.trim()).join(", ")
         : "";
-      
+
       // 获取类型信息
       let typeElements = item.querySelectorAll(".tags a[href*='/list/']");
-      let types = typeElements.length > 0 
+      let types = typeElements.length > 0
         ? typeElements.map(a => a.text.trim())
         : [];
-      
+
       // 获取简介
       let introElement = item.querySelector(".intro span");
       let description = introElement ? introElement.text.replace("简介：", "").trim() : "";
-      
+
       // 如果简介为空，使用更新状态作为描述
       if (!description && status) {
         description = `状态: ${status}`;
         if (updateTime) description += `, 更新: ${updateTime}`;
       }
-      
+
       return new Comic({
         id,
         title,
@@ -786,52 +807,56 @@ class ManHuaGui extends ComicSource {
      * @returns {Promise<{comics: Comic[], maxPage: number}>}
      */
     load: async (keyword, options, page) => {
+      let encodedKeyword = encodeURIComponent(keyword);
       let url = ""
       if (options[0]) {
         let type = options[0].split("-")[0];
           if (type == '0') {
-              url = `${this.baseUrl}/s/${keyword}_p${page}.html`;
+              url = `${this.baseUrl}/s/${encodedKeyword}_p${page}.html`;
           } else{
-            url = `${this.baseUrl}/s/${keyword}_o${type}_p${page}.html`;
+            url = `${this.baseUrl}/s/${encodedKeyword}_o${type}_p${page}.html`;
           }
       }else{
-          url = `${this.baseUrl}/s/${keyword}_p${page}.html`;
+          url = `${this.baseUrl}/s/${encodedKeyword}_p${page}.html`;
       }
       let document = await this.getHtml(url);
-      
-      // 检查是否有结果计数元素
-      let resultCount = document.querySelector(".result-count");
-      if (!resultCount) {
-        // 没有搜索结果或页面结构不同
-        return {
-          comics: [],
-          maxPage: 1
-        };
-      }
-      
-      let comicNum = resultCount.querySelectorAll("strong")[1].text;
-      comicNum = parseInt(comicNum);
-      // 每页10个
-      let maxPage = Math.ceil(comicNum / 10);
+      try {
+        // 检查是否有结果计数元素
+        let resultCount = document.querySelector(".result-count");
+        if (!resultCount) {
+          // 没有搜索结果或页面结构不同
+          return {
+            comics: [],
+            maxPage: 1
+          };
+        }
 
-      // 在搜索结果页面中，漫画列表位于 .book-result ul 下
-      let comicList = document.querySelector(".book-result ul");
-      if (!comicList) {
+        let strongs = resultCount.querySelectorAll("strong");
+        let comicNum = strongs.length > 1 ? parseInt(strongs[1].text, 10) : 0;
+        // 每页10个
+        let maxPage = Math.max(1, Math.ceil(comicNum / 10));
+
+        // 在搜索结果页面中，漫画列表位于 .book-result ul 下
+        let comicList = document.querySelector(".book-result ul");
+        if (!comicList) {
+          return {
+            comics: [],
+            maxPage: maxPage || 1
+          };
+        }
+
+        // 使用专门的搜索解析函数解析每个漫画项
+        let comics = comicList.querySelectorAll("li.cf")
+          .map(item => this.parseSearchComic(item))
+          .filter(comic => comic !== null); // 过滤掉解析失败的项
+
         return {
-          comics: [],
-          maxPage: maxPage || 1
+          comics,
+          maxPage,
         };
+      } finally {
+        document.dispose();
       }
-      
-      // 使用专门的搜索解析函数解析每个漫画项
-      let comics = comicList.querySelectorAll("li.cf")
-        .map(item => this.parseSearchComic(item))
-        .filter(comic => comic !== null); // 过滤掉解析失败的项
-      
-      return {
-        comics,
-        maxPage,
-      };
     },
 
     optionList: [
@@ -856,174 +881,181 @@ class ManHuaGui extends ComicSource {
     loadInfo: async (id) => {
       let url = `${this.baseUrl}/comic/${id}/`;
       let document = await this.getHtml(url);
-
-      // ANCHOR 基本信息
-      let book = document.querySelector(".book-cont");
-      let title = book
-        .querySelector(".book-title")
-        .querySelector("h1")
-        .text.trim();
-      let subtitle = book
-        .querySelector(".book-title")
-        .querySelector("h2")
-        .text.trim();
-      let cover = book.querySelector(".hcover").querySelector("img").attributes[
-        "src"
-      ];
-      cover = `https:${cover}`;
-      let description = book
-        .querySelector("#intro-all")
-        .querySelectorAll("p")
-        .map((e) => e.text.trim())
-        .join("\n");
-      //   log("warn", this.name, { title, subtitle, cover, description });
-
-      let detail_list = book.querySelectorAll(".detail-list span");
-
-      function parseDetail(idx) {
-        let ele = detail_list[idx].querySelectorAll("a");
-        if (ele.length > 0) {
-          return ele.map((e) => e.text.trim());
-        }
-        return [""];
-      }
-      let createYear = parseDetail(0);
-      let area = parseDetail(1);
-      let genre = parseDetail(3);
-      let author = parseDetail(4);
-      // let alias = parseDetail(5);
-
-      //   let lastChapter = parseDetail(6);
-      let status = detail_list[7].text.trim();
-
-      let tags = {
-        年代: createYear,
-        状态: [status],
-        作者: author,
-        地区: area,
-        类型: genre,
-      };
-      let updateTime = detail_list[8].text.trim();
-
       let chapterDocument = document;
-      let isAdultWarning = document.querySelector("#checkAdult");
-      let viewStateElement = document.querySelector("#__VIEWSTATE");
-      if (isAdultWarning && viewStateElement) {
-        let viewStateValue = viewStateElement.attributes["value"];
-        if (viewStateValue) {
-          let decodedViewState = this.decodeViewState(viewStateValue);
-          if (decodedViewState) {
-            let sanitized = decodedViewState.trim();
-            sanitized = sanitized.replace(/^\/\/+/, "").trim();
-            if (!/class=['"]chapter['"]/.test(sanitized)) {
-              sanitized = `<div class="chapter">${sanitized}</div>`;
-            }
-            try {
-              chapterDocument = new HtmlDocument(sanitized);
-            } catch (error) {
-              console.error("解析成人章节列表失败:", error);
-              chapterDocument = document;
-            }
-          }
-        }
-      }
 
-      // 支持多分组
-      let chaptersMap = new Map();
-      
-      // 查找所有章节分组标题
-      let chapterGroups = chapterDocument.querySelectorAll(".chapter h4 span");
-      if (chapterGroups.length === 0) {
-        let docGroups = document.querySelectorAll(".chapter h4 span");
-        if (docGroups.length > 0) {
-          chapterDocument = document;
-          chapterGroups = docGroups;
-        }
-      }
-      
-      if (chapterGroups.length > 0) {
-        // 处理每个分组
-        for (let i = 0; i < chapterGroups.length; i++) {
-          let groupName = chapterGroups[i].text.trim();
-          let groupChapters = new Map();
-          
-          let chapterList = chapterDocument.querySelectorAll(".chapter-list")[i];
-          if (chapterList) {
-            let lis = chapterList.querySelectorAll("li");
-            for (let li of lis) {
-              let a = li.querySelector("a");
-              let id = a.attributes["href"].split("/").pop().replace(".html", "");
-              let title = a.querySelector("span").text.trim();
-              groupChapters.set(id, title);
-            }
-            
-            groupChapters = new Map([...groupChapters].sort((a, b) => a[0] - b[0]));
-            
-            chaptersMap.set(groupName, groupChapters);
-          }
-        }
-      } else {
-        // 没有分组标题的情况，直接查找章节列表
-        let chapterLists = chapterDocument.querySelectorAll(".chapter-list");
-        if (chapterLists.length === 0 && chapterDocument !== document) {
-          chapterDocument = document;
-          chapterLists = chapterDocument.querySelectorAll(".chapter-list");
-        }
+      try {
+        // ANCHOR 基本信息
+        let book = document.querySelector(".book-cont");
+        let title = book
+          .querySelector(".book-title")
+          .querySelector("h1")
+          .text.trim();
+        let subtitleEl = book.querySelector(".book-title").querySelector("h2");
+        let subtitle = subtitleEl ? subtitleEl.text.trim() : "";
+        let cover = book.querySelector(".hcover").querySelector("img").attributes["src"];
+        if (cover && cover.startsWith("//")) cover = `https:${cover}`;
+        let introEl = book.querySelector("#intro-all");
+        let description = introEl
+          ? introEl.querySelectorAll("p").map((e) => e.text.trim()).join("\n")
+          : "";
 
-        if (chapterLists.length > 0) {
-          let groupName = "连载";
-          let groupChapters = new Map();
-          
-          for (let chapterList of chapterLists) {
-            let lis = chapterList.querySelectorAll("li");
-            for (let li of lis) {
-              let a = li.querySelector("a");
-              if (a) {
-                let id = a.attributes["href"].split("/").pop().replace(".html", "");
-                let title = a.querySelector("span").text.trim();
-                groupChapters.set(id, title);
+        let detail_list = book.querySelectorAll(".detail-list span");
+
+        function parseDetail(idx) {
+          if (!detail_list[idx]) return [""];
+          let ele = detail_list[idx].querySelectorAll("a");
+          if (ele.length > 0) {
+            return ele.map((e) => e.text.trim());
+          }
+          return [""];
+        }
+        let createYear = parseDetail(0);
+        let area = parseDetail(1);
+        let genre = parseDetail(3);
+        let author = parseDetail(4);
+
+        let status = detail_list[7] ? detail_list[7].text.trim() : "";
+
+        let tags = {
+          年代: createYear,
+          状态: [status],
+          作者: author,
+          地区: area,
+          类型: genre,
+        };
+        let updateTime = detail_list[8] ? detail_list[8].text.trim() : "";
+
+        let isAdultWarning = document.querySelector("#checkAdult") || document.querySelector("#erroraudit_show");
+        let viewStateElement = document.querySelector("#__VIEWSTATE");
+        if (viewStateElement) {
+          let viewStateValue = viewStateElement.attributes["value"];
+          if (viewStateValue) {
+            let decodedViewState = this.decodeViewState(viewStateValue);
+            if (decodedViewState) {
+              let sanitized = decodedViewState.trim();
+              sanitized = sanitized.replace(/^\/\/+/, "").trim();
+              if (!/class=['"]chapter['"]/.test(sanitized)) {
+                sanitized = `<div class="chapter">${sanitized}</div>`;
+              }
+              try {
+                chapterDocument = new HtmlDocument(sanitized);
+              } catch (error) {
+                console.error("解析成人章节列表失败:", error);
+                chapterDocument = document;
               }
             }
           }
-          
-          groupChapters = new Map([...groupChapters].sort((a, b) => a[0] - b[0]));
-          chaptersMap.set(groupName, groupChapters);
+        } else if (isAdultWarning && this.loadSetting("showR18") !== true) {
+          throw "您需要打开R18作品显示开关才能阅读此作品";
         }
-      }
-      
-      let chapters;
-      if (this.isAppVersionAfter && this.isAppVersionAfter("1.3.0")) {
-        chapters = chaptersMap;
-      } else {
-        chapters = new Map();
-        for (let [_, groupChapters] of chaptersMap) {
-          for (let [id, title] of groupChapters) {
-            chapters.set(id, title);
+
+        // 支持多分组
+        let chaptersMap = new Map();
+
+        // 查找所有章节分组标题
+        let chapterGroups = chapterDocument.querySelectorAll(".chapter h4 span");
+        if (chapterGroups.length === 0) {
+          let docGroups = document.querySelectorAll(".chapter h4 span");
+          if (docGroups.length > 0) {
+            if (chapterDocument !== document) {
+              chapterDocument.dispose();
+            }
+            chapterDocument = document;
+            chapterGroups = docGroups;
           }
         }
-        chapters = new Map([...chapters].sort((a, b) => a[0] - b[0]));
-      }
 
-      let recommend = [];
-      let similar = document.querySelector(".similar-list");
-      if (similar) {
-        let similar_list = similar.querySelectorAll("li");
-        for (let li of similar_list) {
-          let comic = this.parseSimpleComic(li);
-          recommend.push(comic);
+        if (chapterGroups.length > 0) {
+          // 处理每个分组
+          for (let i = 0; i < chapterGroups.length; i++) {
+            let groupName = chapterGroups[i].text.trim();
+            let groupChapters = new Map();
+
+            let chapterList = chapterDocument.querySelectorAll(".chapter-list")[i];
+            if (chapterList) {
+              let lis = chapterList.querySelectorAll("li");
+              for (let li of lis) {
+                let a = li.querySelector("a");
+                if (!a) continue;
+                let id = a.attributes["href"].split("/").pop().replace(".html", "");
+                let title = a.querySelector("span")?.text.trim() || a.attributes["title"] || "";
+                groupChapters.set(id, title);
+              }
+
+              groupChapters = new Map([...groupChapters].sort((a, b) => a[0] - b[0]));
+
+              chaptersMap.set(groupName, groupChapters);
+            }
+          }
+        } else {
+          // 没有分组标题的情况，直接查找章节列表
+          let chapterLists = chapterDocument.querySelectorAll(".chapter-list");
+          if (chapterLists.length === 0 && chapterDocument !== document) {
+            chapterDocument.dispose();
+            chapterDocument = document;
+            chapterLists = chapterDocument.querySelectorAll(".chapter-list");
+          }
+
+          if (chapterLists.length > 0) {
+            let groupName = "连载";
+            let groupChapters = new Map();
+
+            for (let chapterList of chapterLists) {
+              let lis = chapterList.querySelectorAll("li");
+              for (let li of lis) {
+                let a = li.querySelector("a");
+                if (a) {
+                  let id = a.attributes["href"].split("/").pop().replace(".html", "");
+                  let title = a.querySelector("span")?.text.trim() || a.attributes["title"] || "";
+                  groupChapters.set(id, title);
+                }
+              }
+            }
+
+            groupChapters = new Map([...groupChapters].sort((a, b) => a[0] - b[0]));
+            chaptersMap.set(groupName, groupChapters);
+          }
         }
-      }
 
-      return new ComicDetails({
-        title,
-        subtitle,
-        cover,
-        description,
-        tags,
-        updateTime,
-        chapters,
-        recommend,
-      });
+        let chapters;
+        if (this.isAppVersionAfter && this.isAppVersionAfter("1.3.0")) {
+          chapters = chaptersMap;
+        } else {
+          chapters = new Map();
+          for (let [_, groupChapters] of chaptersMap) {
+            for (let [id, title] of groupChapters) {
+              chapters.set(id, title);
+            }
+          }
+          chapters = new Map([...chapters].sort((a, b) => a[0] - b[0]));
+        }
+
+        let recommend = [];
+        let similar = document.querySelector(".similar-list");
+        if (similar) {
+          let similar_list = similar.querySelectorAll("li");
+          for (let li of similar_list) {
+            let comic = this.parseSimpleComic(li);
+            if (comic) recommend.push(comic);
+          }
+        }
+
+        return new ComicDetails({
+          title,
+          subtitle,
+          cover,
+          description,
+          tags,
+          updateTime,
+          chapters,
+          recommend,
+        });
+      } finally {
+        if (chapterDocument && chapterDocument !== document) {
+          chapterDocument.dispose();
+        }
+        document.dispose();
+      }
     },
 
     /**
@@ -1035,19 +1067,40 @@ class ManHuaGui extends ComicSource {
     loadEp: async (comicId, epId) => {
       let url = `${this.baseUrl}/comic/${comicId}/${epId}.html`;
       let document = await this.getHtml(url);
-      let script = document.querySelectorAll("script")[4].innerHTML;
-      let infos = this.getImgInfos(script);
+      try {
+        if (document.querySelector("#erroraudit_show") && this.loadSetting("showR18") !== true) {
+          throw "R18作品显示开关未开启或未生效，请在漫画源设置中开启「显示R18作品」";
+        }
+        let scripts = document.querySelectorAll("script");
+        let script = null;
+        for (let s of scripts) {
+          const content = s.innerHTML || "";
+          if (/window\[".*?"\]\s*\(/.test(content)) {
+            script = content;
+            break;
+          }
+        }
+        if (!script && scripts[4]) {
+          script = scripts[4].innerHTML;
+        }
+        if (!script) {
+          throw "Failed to find image code";
+        }
+        let infos = this.getImgInfos(script);
 
-      let imgDomain = `https://us.hamreus.com`;
-      let images = [];
-      for (let f of infos.files) {
-        let imgUrl =
-          imgDomain + infos.path + f + `?e=${infos.sl.e}&m=${infos.sl.m}`;
-        images.push(imgUrl);
+        let imgDomain = this.imageServer;
+        let images = [];
+        for (let f of (infos.files || [])) {
+          let imgUrl =
+            imgDomain + infos.path + f + `?e=${infos.sl.e}&m=${infos.sl.m}`;
+          images.push(imgUrl);
+        }
+        return {
+          images,
+        };
+      } finally {
+        document.dispose();
       }
-      return {
-        images,
-      };
     },
     /**
      * [Optional] provide configs for an image loading
@@ -1073,7 +1126,7 @@ class ManHuaGui extends ComicSource {
           "sec-fetch-mode": "no-cors",
           "sec-fetch-site": "cross-site",
           "sec-fetch-storage-access": "active",
-          Referer: "https://www.manhuagui.com/",
+          Referer: `${this.baseUrl}/`,
           "Referrer-Policy": "strict-origin-when-cross-origin",
         },
       };
@@ -1110,7 +1163,7 @@ class ManHuaGui extends ComicSource {
         headers,
       };
     },
-    
+
     /**
      * [Optional] load comments
      *
@@ -1127,8 +1180,8 @@ class ManHuaGui extends ComicSource {
      */
     loadComments: async (comicId, subId, page, replyTo) => {
       if(replyTo){
-        page = replyTo.split('//')[1]; 
-        replyTo = replyTo.split('//')[0]; 
+        page = replyTo.split('//')[1];
+        replyTo = replyTo.split('//')[0];
       }
 
       let url = `${this.baseUrl}/tools/submit_ajax.ashx?action=comment_list&book_id=${comicId}&page_index=${page}`;
@@ -1157,41 +1210,41 @@ class ManHuaGui extends ComicSource {
 
       let data = JSON.parse(res.body);
 
-      const replyChains = new Map(); 
-      const isSubReply = new Set(); 
-      const replyToMap = new Map(); 
-      
+      const replyChains = new Map();
+      const isSubReply = new Set();
+      const replyToMap = new Map();
+
       if (data.commentIds && data.commentIds.length > 0) {
         for (let commentIdString of data.commentIds) {
           const commentIds = commentIdString.split(',');
           if (commentIds.length > 1) {
             const mainCommentId = commentIds[commentIds.length - 1];
-      
+
             if (!replyChains.has(mainCommentId)) {
               replyChains.set(mainCommentId, []);
             }
-            
+
             for (let i = 0; i < commentIds.length - 1; i++) {
               const replyId = commentIds[i];
               isSubReply.add(replyId); // 标记为子回复
-              
+
               if (!replyChains.get(mainCommentId).includes(replyId)) {
                 replyChains.get(mainCommentId).push(replyId);
               }
-              
+
               const targetId = (i === 0) ? mainCommentId : commentIds[i + 1];
               replyToMap.set(replyId, targetId);
             }
           }
         }
       }
-      
+
       const commentList = [];
-      
+
       if (data.comments) {
         if (replyTo) {
           const replies = [...(replyChains.get(replyTo) || [])].reverse();
-          
+
           for (let replyId of replies) {
             const comment = data.comments[replyId];
             if (comment) {
@@ -1200,11 +1253,11 @@ class ManHuaGui extends ComicSource {
               if (directReplyToId && directReplyToId !== replyTo && data.comments[directReplyToId]) {
                 replyUserName = data.comments[directReplyToId].user_name || "匿名用户";
               }
-              
+
               commentList.push(new Comment({
                 id: `${comment.id}//${page}`,
-                userName: replyUserName ? 
-                  `${comment.user_name || "匿名用户"} ☞ ${replyUserName}` : 
+                userName: replyUserName ?
+                  `${comment.user_name || "匿名用户"} ☞ ${replyUserName}` :
                   comment.user_name || "匿名用户",
                 avatar: comment.avatar ? `https:${comment.avatar}` : "https://cf.mhgui.com/images/default.png",
                 content: comment.content ? comment.content : "已隐藏评论",
@@ -1220,7 +1273,7 @@ class ManHuaGui extends ComicSource {
               const replyCount = replyChains.has(id) ? replyChains.get(id).length : (comment.reply_count || 0);
               mainComments.push(new Comment({
                 id: `${comment.id}//${page}`,
-                userName: comment.user_name || "匿名用户", 
+                userName: comment.user_name || "匿名用户",
                 avatar: comment.avatar ? `https:${comment.avatar}` : "https://cf.mhgui.com/images/default.png",
                 content: comment.content ? comment.content : "已隐藏评论",
                 time: comment.add_time,
@@ -1231,7 +1284,7 @@ class ManHuaGui extends ComicSource {
           commentList.push(...mainComments.reverse());
         }
       }
-      
+
       return {
         comments: commentList,
         maxPage: replyTo ? 1 : (Math.ceil(data.total / 10) || 1)
@@ -1258,7 +1311,7 @@ class ManHuaGui extends ComicSource {
         "sec-fetch-site": "same-origin",
         "x-requested-with": "XMLHttpRequest",
         Referer: `${this.baseUrl}/comic/${comicId}/`,
-        "Referrer-Policy": "strict-origin-when-cross-origin", 
+        "Referrer-Policy": "strict-origin-when-cross-origin",
         cookie: mhg_cookie,
         dnt:1,
         origin: 'https://www.manhuagui.com',
@@ -1294,7 +1347,7 @@ class ManHuaGui extends ComicSource {
 
       return 'ok';
     },
-    
+
     /**
      * 处理标签点击事件
      * @param namespace {string} 标签命名空间
@@ -1325,9 +1378,19 @@ class ManHuaGui extends ComicSource {
           param: tag
         };
       }
-      
+
       // 默认返回null，表示不处理此类标签点击
       return null;
+    },
+    link: {
+      domains: [
+        "manhuagui.com", "m.manhuagui.com", "www.manhuagui.com", "tw.manhuagui.com",
+        "mhgui.com", "m.mhgui.com", "www.mhgui.com", "tw.mhgui.com",
+      ],
+      linkToId: (url) => {
+        const match = url.match(/^https?:\/\/[^/]+\/comic\/(\d+)/i);
+        return match ? match[1] : null;
+      },
     },
   };
   /// favorites related
@@ -1346,6 +1409,7 @@ class ManHuaGui extends ComicSource {
         }
         let url = `${this.baseUrl}/user/book/shelf/${page}`;
         let document = await this.getHtml(url);
+        try {
         let comicElements = document.querySelectorAll('.dy_content_li');
         let comics = [];
         for (let el of comicElements) {
@@ -1439,6 +1503,9 @@ class ManHuaGui extends ComicSource {
             comics,
             maxPage
         };
+        } finally {
+            document.dispose();
+        }
     },
     addOrDelFavorite: async (comicId, folderId, isAdding, favoriteId) => {
         if (!isAdding) {
@@ -1468,6 +1535,35 @@ class ManHuaGui extends ComicSource {
             throw data.msg || '添加收藏失败';
         }
         return 'ok';
+    },
+  };
+
+  settings = {
+    base_url: {
+      title: "站点镜像",
+      type: "select",
+      options: [
+        { value: "https://www.manhuagui.com", text: "www.manhuagui.com (主站)" },
+        { value: "https://tw.manhuagui.com", text: "tw.manhuagui.com (繁體)" },
+        { value: "https://www.mhgui.com", text: "www.mhgui.com (镜像)" },
+        { value: "https://tw.mhgui.com", text: "tw.mhgui.com (繁體镜像)" },
+      ],
+      default: "https://www.manhuagui.com",
+    },
+    image_server: {
+      title: "图片服务器",
+      type: "select",
+      options: [
+        { value: "https://i.hamreus.com", text: "i.hamreus.com" },
+        { value: "https://cf.hamreus.com", text: "cf.hamreus.com" },
+        { value: "https://us.hamreus.com", text: "us.hamreus.com" },
+      ],
+      default: "https://i.hamreus.com",
+    },
+    showR18: {
+      title: "显示R18作品",
+      type: "switch",
+      default: false,
     },
   };
 }

@@ -2,99 +2,170 @@
 class YKMHSource extends ComicSource {
     name = "优酷漫画"
     key = "ykmh"
-    version = "1.0.0"
+    version = "1.0.1"
     minAppVersion = "1.4.0"
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/ykmh.js"
 
+    _imageHost = null
+
     get baseUrl() {
         return "https://www.ykmh.net";
+    }
+
+    get mobileUrl() {
+        return "https://m.ykmh.net";
+    }
+
+    get desktopHeaders() {
+        return {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+            "Referer": this.baseUrl + "/"
+        };
+    }
+
+    get mobileHeaders() {
+        return {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+            "Referer": this.mobileUrl + "/"
+        };
+    }
+
+    resolveUrl(url, origin = this.baseUrl) {
+        if (!url) return "";
+        const val = String(url).trim();
+        if (val.startsWith("//")) return "https:" + val;
+        if (val.startsWith("/")) return origin + val;
+        return val;
+    }
+
+    parseListItems(doc) {
+        const comics = [];
+        const items = doc.querySelectorAll("#contList > li, li.list-comic");
+        for (const item of items) {
+            const link = item.querySelector("p > a, h3 > a, a.comic_img, a.image-link, a");
+            const href = link && link.attributes ? link.attributes["href"] : "";
+            if (!href) continue;
+
+            const titleEl = item.querySelector("h3 > a, p > a") || link;
+            const title = titleEl ? String(titleEl.text || (titleEl.attributes && titleEl.attributes["title"]) || "").trim() : "";
+            const img = item.querySelector("img");
+            const imgSrc = img && img.attributes ? (img.attributes["src"] || img.attributes["data-src"]) : "";
+            const tipEl = item.querySelector(".tip p, .newPage");
+            const authEl = item.querySelector(".auth a");
+
+            const tags = [];
+            if (authEl && authEl.text) tags.push(String(authEl.text).trim());
+            if (tipEl && tipEl.text) tags.push(String(tipEl.text).trim());
+
+            if (title) {
+                comics.push(new Comic({
+                    id: href,
+                    title: title,
+                    cover: this.resolveUrl(imgSrc),
+                    tags: tags.filter(Boolean),
+                    description: tipEl ? String(tipEl.text || "").trim() : ""
+                }));
+            }
+        }
+        return comics;
+    }
+
+    parseMaxPage(doc, currentPage) {
+        let maxPage = currentPage;
+        const lastLink = doc.querySelector("ul.pagination li.last a, li.last a");
+        if (lastLink && lastLink.attributes) {
+            const dataPage = parseInt(String(lastLink.attributes["data-page"] || ""), 10);
+            const href = String(lastLink.attributes["href"] || "");
+            const hrefNumMatch = /\/(\d+)\/?$/.exec(href) || /[?&]page=(\d+)/.exec(href);
+            if (hrefNumMatch) {
+                const n = parseInt(hrefNumMatch[1], 10);
+                if (!isNaN(n) && n > maxPage) maxPage = n;
+            } else if (!isNaN(dataPage) && dataPage + 1 > maxPage) {
+                maxPage = dataPage + 1;
+            }
+        }
+        for (const a of doc.querySelectorAll("ul.pagination a")) {
+            const n = parseInt(String(a.text || "").trim(), 10);
+            if (!isNaN(n) && n > maxPage) maxPage = n;
+        }
+        if (maxPage === currentPage && doc.querySelector("ul.pagination > li.next:not(.disabled)") !== null) {
+            maxPage = currentPage + 1;
+        }
+        return maxPage;
+    }
+
+    async getImageHost() {
+        if (this._imageHost !== null) return this._imageHost;
+        try {
+            const res = await Network.get(`${this.baseUrl}/js/config.js`, this.desktopHeaders);
+            if (res.status === 200 && res.body) {
+                const match = /resHost:.+?"?domain"?:\["([^"]+)"/.exec(String(res.body));
+                if (match && match[1]) {
+                    this._imageHost = match[1].replace(/\/+$/, "");
+                    return this._imageHost;
+                }
+            }
+        } catch (_) {}
+        this._imageHost = "";
+        return this._imageHost;
     }
 
     explore = [
         {
             title: "优酷漫画",
             type: "multiPartPage",
+            load: async () => {
+                const [clickRes, updateRes] = await Promise.all([
+                    Network.get(`${this.baseUrl}/list/click/?page=1`, this.desktopHeaders),
+                    Network.get(`${this.baseUrl}/list/update/?page=1`, this.desktopHeaders),
+                ]);
 
-            load: async (page) => {
-                let res = await Network.get("https://www.ykmh.net")
-
-                if (res.status !== 200) {
-                    throw `Invalid status code: ${res.status}`
-                }
-
-                function parseHotCarousel(html) {
-                    let hotComics = []
-                    let carouselPattern = /<div class="sub-item">\s*<a href="([^"]+)" target="_blank"><img src="([^"]+)" alt="[^"]*"><\/a>\s*<div class="carousel-caption">\s*([^<]+)\s*<\/div>/g
-                    let match
-                    while ((match = carouselPattern.exec(html)) !== null) {
-                        let cover = match[2]
-                        if (!cover.startsWith('http')) {
-                            cover = 'https://www.ykmh.net' + (cover.startsWith('/') ? cover : '/' + cover)
+                const parts = [];
+                if (clickRes.status === 200) {
+                    const doc = new HtmlDocument(clickRes.body);
+                    try {
+                        const comics = this.parseListItems(doc);
+                        if (comics.length > 0) {
+                            parts.push({
+                                title: "热门推荐",
+                                comics: comics,
+                                viewMore: {
+                                    page: "category",
+                                    attributes: { category: "全部", param: "" }
+                                }
+                            });
                         }
-                        
-                        hotComics.push(new Comic({
-                            id: match[1], 
-                            title: match[3].trim(), 
-                            cover: cover, 
-                            tags: [`热门推荐`],
-                            description: "热门推荐漫画"
-                        }))
+                    } finally {
+                        doc.dispose();
                     }
-                    if (hotComics.length === 0) {
-                        let keywordPattern = /<li data-key="(\d+)"><a href="(https:\/\/www\.ykmh\.net\/manhua\/[^"]+)"[^>]*>([^<]+)<\/a><\/li>/g
-                        while ((match = keywordPattern.exec(html)) !== null) {
-                            hotComics.push(new Comic({
-                                id: match[2], 
-                                title: match[3],
-                                cover: "https://www.ykmh.net/images/default/cover.png", 
-                                tags: [`热门关键词`],
-                                description: ""
-                            }))
-                        }
-                    }
-                    
-                    return hotComics.slice(0, 10) 
                 }
-
-                function parseLatestComics(html) {
-                    let latestComics = []
-                    let comicPattern = /<li data-key="(\d+)"><a class="image-link" href="([^"]+)" title="([^"]+)"><img src="([^"]+)"[^>]*><span class="tip"><p>([^<]*)<\/p><\/span><\/a><p><a href="[^"]*" title="[^"]*">([^<]+)<\/a><\/p>/g
-                    let match
-                    while ((match = comicPattern.exec(html)) !== null) {
-                        let cover = match[4]
-                        if (!cover.startsWith('http')) {
-                            cover = 'https://www.ykmh.net' + (cover.startsWith('/') ? cover : '/' + cover)
+                if (updateRes.status === 200) {
+                    const doc = new HtmlDocument(updateRes.body);
+                    try {
+                        const comics = this.parseListItems(doc);
+                        if (comics.length > 0) {
+                            parts.push({
+                                title: "最新更新",
+                                comics: comics,
+                                viewMore: {
+                                    page: "category",
+                                    attributes: { category: "全部", param: "" }
+                                }
+                            });
                         }
-                        
-                        latestComics.push(new Comic({
-                            id: match[2], 
-                            title: match[3], 
-                            cover: cover, 
-                            tags: [match[5]], 
-                            description: `更新至：${match[5]}`
-                        }))
+                    } finally {
+                        doc.dispose();
                     }
-                    return latestComics.slice(0, 15) 
                 }
-
-                let hotComics = parseHotCarousel(res.body)
-                let latestComics = parseLatestComics(res.body)
-
-                return [
-                    {
-                        title: "热门推荐",
-                        comics: hotComics
-                    },
-                    {
-                        title: "最新更新",
-                        comics: latestComics
-                    }
-                ]
+                if (parts.length === 0) {
+                    throw `Invalid status code: click=${clickRes.status}, update=${updateRes.status}`;
+                }
+                return parts;
             }
         }
     ]
 
-        static category_param_dict = {
+    static category_param_dict = {
         "全部": "",
         "爱情": "aiqing",
         "剧情": "juqing",
@@ -254,7 +325,6 @@ class YKMHSource extends ComicSource {
         "诱惑": "youhuo",
         "杂志": "zazhi",
         "脑洞": "naodong",
-        "其它": "qita3",
         "#恐怖": "kongbu2",
         "#C105": "C105",
         "权谋": "quanmou",
@@ -264,7 +334,7 @@ class YKMHSource extends ComicSource {
         "台湾": "taiwan",
         "欧美": "oumei",
         "韩国": "hanguo",
-        "其它": "qita",
+        "其它": "qita3",
         "儿童漫画": "ertong",
         "少年漫画": "shaonian",
         "少女漫画": "shaonv",
@@ -275,7 +345,7 @@ class YKMHSource extends ComicSource {
 
     static comic_status = {
         "连载中": "ongoing",
-        "已完结": "completed", 
+        "已完结": "completed",
         "暂停": "paused",
         "完结": "completed",
         "连载": "ongoing",
@@ -299,585 +369,306 @@ class YKMHSource extends ComicSource {
 
     categoryComics = {
         load: async (category, param, options, page) => {
-            let sort = "";
-            temp = options[1].split("-")[0]
-            if(temp==0){sort=""}else{sort="-"}
-            sort = sort + options[0].split("-")[0]
-            let url;
-            if (param === "" || param === undefined) {
-                url = `https://www.ykmh.net/list/${sort}/?page=${page}`;
-            } else {
-                url = `https://www.ykmh.net/list/${param}/${sort}/${page}/`;
+            const currentPage = Number(page || 1);
+            const sortKey = options && options[0] ? options[0].split("-")[0] : "update";
+            const orderFlag = options && options[1] ? options[1].split("-")[0] : "0";
+            const sort = (orderFlag === "0" ? "" : "-") + sortKey;
+            const url = (param === "" || param === undefined)
+                ? `${this.baseUrl}/list/${sort}/?page=${currentPage}`
+                : `${this.baseUrl}/list/${param}-/${sort}/?page=${currentPage}`;
+
+            let res = await Network.get(url, this.desktopHeaders);
+            if (res.status !== 200 && param) {
+                res = await Network.get(`${this.baseUrl}/list/${param}/${sort}/${currentPage}/`, this.desktopHeaders);
             }
-
-            let res = await Network.get(url);
-
             if (res.status !== 200) {
                 throw `Invalid status code: ${res.status}`;
             }
-            function parseComicsList(html) {
-                let comics = []
-                let comicPattern = /<li class="list-comic" data-key="(\d+)">\s*<a class="comic_img"\s+href="([^"]+)"><img src="([^"]+)" alt="([^"]*)"[^>]*><\/a>\s*<span class="comic_list_det"[^>]*>\s*<h3><a href="[^"]*">([^<]+)<\/a><\/h3>/g
-                
-                let match
-                while ((match = comicPattern.exec(html)) !== null) {
-                    let cover = match[3]
-                    if (!cover.startsWith('http')) {
-                        cover = 'https://www.ykmh.net' + (cover.startsWith('/') ? cover : '/' + cover)
-                    }
-                    
-                    comics.push(new Comic({
-                        id: match[2],
-                        title: match[5] || match[4], 
-                        cover: cover,
-                        tags: [],
-                        description: ""
-                    }))
-                }
-                
-                return comics
+
+            const doc = new HtmlDocument(res.body);
+            try {
+                const comics = this.parseListItems(doc);
+                const maxPage = this.parseMaxPage(doc, currentPage);
+                return { comics, maxPage };
+            } finally {
+                doc.dispose();
             }
-
-            let comics = parseComicsList(res.body)
-
-            let maxPage = 1
-            let pagePattern = /<li class="last"><a href="[^"]*\/(\d+)\/" data-page="\d+">尾页<\/a><\/li>/
-            let pageMatch = res.body.match(pagePattern)
-            if (pageMatch) {
-                maxPage = parseInt(pageMatch[1])
-            } else {
-                let altPagePattern = /<li class="last"><a href="[^"]*" data-page="(\d+)">尾页<\/a><\/li>/
-                let altMatch = res.body.match(altPagePattern)
-                if (altMatch) {
-                    maxPage = parseInt(altMatch[1]) + 1 
-                }
-            }
-
-            return {
-                comics: comics,
-                maxPage: maxPage
-            };
         },
         optionList: [
-                {options:[
+            {
+                options: [
                     "update-更新时间",
                     "post-发布时间",
                     "click-点击量"
-                ]},
-                {options:[
+                ]
+            },
+            {
+                options: [
                     "0-降序",
                     "1-升序"
-                ]},
+                ]
+            },
         ]
     }
 
-    /// search related
     search = {
         load: async (keyword, options, page) => {
-            let encodedKeyword = encodeURIComponent(keyword);
-            let url;
-            if (page && page > 1) {
-                url = `https://www.ykmh.net/search/?keywords=${encodedKeyword}&page=${page}`;
-            } else {
-                url = `https://www.ykmh.net/search/?keywords=${encodedKeyword}`;
-            }
-            
-            let res = await Network.get(url);
+            const currentPage = Number(page || 1);
+            const encodedKeyword = encodeURIComponent(keyword);
+            const url = `${this.baseUrl}/search/?keywords=${encodedKeyword}&page=${currentPage}`;
+            const res = await Network.get(url, this.desktopHeaders);
             if (res.status !== 200) {
                 throw `Request Error: ${res.status}`;
             }
-            function parseSearchResults(html) {
-                let comics = []
-                let comicPattern = /<li class="list-comic" data-key="(\d+)"><a class="image-link"\s+href="([^"]+)"\s+title="([^"]+)"><img src="([^"]+)"[^>]*><\/a>\s*<p><a href="[^"]*"[^>]*>([^<]+)<\/a><\/p>\s*<p class="auth"><a href="[^"]*">([^<]*)<\/a><\/p>\s*<p class="newPage">([^<]*)<\/p>/g
-                
-                let match
-                while ((match = comicPattern.exec(html)) !== null) {
-                    let cover = match[4]
-                    if (!cover.startsWith('http')) {
-                        cover = 'https://www.ykmh.net' + (cover.startsWith('/') ? cover : '/' + cover)
-                    }
-                    comics.push(new Comic({
-                        id: match[2], 
-                        title: match[3], 
-                        cover: cover, 
-                        tags: [match[6] || "未知作者", match[7] || ""], 
-                        description: `作者：${match[6] || "未知作者"} | 更新至：${match[7] || "未知"}`
-                    }))
-                }
-                
-                return comics
-            }
 
-            let comics = parseSearchResults(res.body)
-            let maxPage = 1
-            let pagePattern = /<li class="last"><a href="[^"]*page=(\d+)"[^>]*>尾页<\/a><\/li>/
-            let pageMatch = res.body.match(pagePattern)
-            if (pageMatch) {
-                maxPage = parseInt(pageMatch[1])
-            } else {
-                let altPagePattern = /<a href="[^"]*page=(\d+)"[^>]*>\s*(\d+)\s*<\/a>/g
-                let matches = [...res.body.matchAll(altPagePattern)]
-                if (matches.length > 0) {
-                    maxPage = Math.max(...matches.map(m => parseInt(m[2])))
-                }
+            const doc = new HtmlDocument(res.body);
+            try {
+                const comics = this.parseListItems(doc);
+                const maxPage = this.parseMaxPage(doc, currentPage);
+                return { comics, maxPage };
+            } finally {
+                doc.dispose();
             }
-
-            return {
-                comics: comics,
-                maxPage: maxPage
-            };
         },
         optionList: []
     }
 
-    /// single comic related
     comic = {
-        id: null,
-        buildId: null,
-    
+        onThumbnailLoad: () => ({
+            headers: this.desktopHeaders
+        }),
+        onImageLoad: () => ({
+            headers: this.mobileHeaders
+        }),
         loadInfo: async (id) => {
-            if (!id || typeof id !== 'string') {
+            if (!id || typeof id !== "string") {
                 throw "ID不能为空";
             }
             let targetUrl = id;
-            if (id.startsWith('https://www.ykmh.net/')) {
-                targetUrl = id.replace('https://www.ykmh.net/', 'https://m.ykmh.net/');
-            } 
-            else if (id.startsWith('/')) {
-                targetUrl = 'https://m.ykmh.net' + id;
-            } 
-            else {
-                targetUrl = 'https://m.ykmh.net/' + id;
+            if (id.startsWith("https://www.ykmh.net/")) {
+                targetUrl = id.replace("https://www.ykmh.net/", `${this.mobileUrl}/`);
+            } else if (id.startsWith("http")) {
+                targetUrl = id;
+            } else if (id.startsWith("/")) {
+                targetUrl = this.mobileUrl + id;
+            } else {
+                targetUrl = `${this.mobileUrl}/${id}`;
             }
-            
-            if (!targetUrl.endsWith('/')) {
-                targetUrl += '/';
+            if (!targetUrl.endsWith("/")) {
+                targetUrl += "/";
             }
 
-            let res = await Network.get(targetUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36 Edg/139.0.0.0'
-                }
-            });
+            const res = await Network.get(targetUrl, this.mobileHeaders);
             if (res.status !== 200) {
                 throw `请求失败，状态码: ${res.status}，URL: ${targetUrl}`;
             }
 
-            function parseComicInfo(html) {
-                try {
-                    if (!html || typeof html !== 'string') {
-                        return {
-                            title: "未知标题",
-                            cover: "https://m.ykmh.net/images/default/cover.png",
-                            author: "未知作者",
-                            status: "未知状态",
-                            tags: [],
-                            description: "暂无描述"
-                        };
-                    }
-                    let title = "未知标题";
-                    try {
-                        let titleMatch = html.match(/<div class="BarTit" id="comicName">([^<]+)<\/div>/);
-                        if (titleMatch && titleMatch[1]) {
-                            title = titleMatch[1].trim();
-                        }
-                    } catch (e) {
-                        console.warn("解析标题失败:", e);
-                    }
-
-                    let cover = "https://m.ykmh.net/images/default/cover.png";
-                    try {
-                        let coverMatch = html.match(/<div class="pic" id="Cover">\s*<mip-img src="([^"]+)"/);
-                        if (coverMatch && coverMatch[1]) {
-                            cover = coverMatch[1];
-                        } else {
-                            let backupMatch = html.match(/<mip-img src="([^"]+)"/);
-                            if (backupMatch && backupMatch[1]) {
-                                cover = backupMatch[1];
-                            }
-                        }
-                    } catch (e) {
-                        console.warn("解析封面失败:", e);
-                    }
-                    let author = "未知作者";
-                    try {
-                        let authorMatch = html.match(/<p class="txtItme">\s*<span class="icon icon01"><\/span>\s*<a href="[^"]*">([^<]+)<\/a>\s*<\/p>/);
-                        if (authorMatch && authorMatch[1]) {
-                            author = authorMatch[1].trim();
-                        } else {
-                            let authorMatch2 = html.match(/<span class="icon icon01"><\/span>\s*<a href="[^"]*">([^<]+)<\/a>/);
-                            if (authorMatch2 && authorMatch2[1]) {
-                                author = authorMatch2[1].trim();
-                            }
-                        }
-                        console.log("解析到作者:", author);
-                    } catch (e) {
-                        console.warn("解析作者失败:", e);
-                    }
-                    let status = "未知状态";
-                    let tags = [];
-                    try {
-                        let txtItems = html.match(/<p class="txtItme">[\s\S]*?<\/p>/g);
-                        if (txtItems) {
-                            console.log("找到txtItme元素数量:", txtItems.length);
-                            for (let item of txtItems) {
-                                if (item.includes('icon icon02')) {
-                                    let tagMatches = item.matchAll(/<a href="[^"]*\/list\/[^"]*\/">([^<]+)<\/a>/g);
-                                    if (tagMatches) {
-                                        for (let tagMatch of tagMatches) {
-                                            if (tagMatch && tagMatch[1]) {
-                                                let tagText = tagMatch[1].trim();
-                                                if (tagText && !tags.includes(tagText)) {
-                                                    tags.push(tagText);
-                                                    if (tagText === '连载中' || tagText === '已完结' || tagText === '完结' || 
-                                                        tagText === '连载' || tagText === '暂停' || tagText === '休刊') {
-                                                        status = tagText;
-                                                        console.log("找到状态标签:", tagText);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        console.log("解析到状态:", status, "标签:", tags);
-                    } catch (e) {
-                        console.warn("解析标签失败:", e);
-                        tags = [];
-                    }
-                    let description = "暂无描述";
-                    try {
-                        let descMatch = html.match(/<mip-showmore[^>]*id="showmore-des">\s*([^<]+(?:<[^>]+>[^<]*<\/[^>]+>[^<]*)*?)\s*<\/mip-showmore>/);
-                        if (descMatch && descMatch[1]) {
-                            description = descMatch[1].replace(/<[^>]+>/g, '').replace(/^\s*介绍:\s*/, '').trim();
-                        }
-                    } catch (e) {
-                        console.warn("解析描述失败:", e);
-                    }
-
-                    return {
-                        title: title || "未知标题",
-                        cover: cover || "https://m.ykmh.net/images/default/cover.png",
-                        author: author || "未知作者",
-                        status: status || "未知状态",
-                        tags: tags || [],
-                        description: description || "暂无描述"
-                    };
-                } catch (error) {
-                    console.error("parseComicInfo 总体错误:", error);
-                    return {
-                        title: "未知标题",
-                        cover: "https://m.ykmh.net/images/default/cover.png",
-                        author: "未知作者",
-                        status: "未知状态",
-                        tags: [],
-                        description: "暂无描述"
-                    };
-                }
-            }
-
-            function parseChapters(html) {
-                let allChaptersMap = new Map(); 
-                let groupedChapters = new Map();
-                
-                try {
-                    if (!html || typeof html !== 'string') {
-                        return allChaptersMap;
-                    }
-
-                    let chapterGroupsPattern = /<div class="comic-chapters">[\s\S]*?<span class="Title">([^<]+)<\/span>[\s\S]*?<ul id="chapter-list-(\d+)"[^>]*>([\s\S]*?)<\/ul>/g;
-                    
-                    let groupMatch;
-                    while ((groupMatch = chapterGroupsPattern.exec(html)) !== null) {
-                        try {
-                            if (groupMatch && groupMatch[1] && groupMatch[3]) {
-                                let groupTitle = groupMatch[1].trim();
-                                let groupContent = groupMatch[3];
-                                let groupChapters = new Map();
-                                
-                                let chapterPattern = /<li>\s*<a href="([^"]+)"[^>]*>\s*<span>([^<]+)<\/span>\s*<\/a>\s*<\/li>/g;
-                                
-                                let chapterMatch;
-                                while ((chapterMatch = chapterPattern.exec(groupContent)) !== null) {
-                                    try {
-                                        if (chapterMatch && chapterMatch[1] && chapterMatch[2]) {
-                                            let chapterUrl = chapterMatch[1];
-                                            let chapterTitle = chapterMatch[2].trim();                                    
-                                            if (!chapterUrl.startsWith('http')) {
-                                                chapterUrl = 'https://m.ykmh.net' + (chapterUrl.startsWith('/') ? chapterUrl : '/' + chapterUrl);
-                                            }
-                                            groupChapters.set(chapterUrl, chapterTitle);
-                                            let finalChapterTitle = chapterTitle;
-                                            if (groupTitle !== "连载列表") {
-                                                finalChapterTitle = `[${groupTitle}] ${chapterTitle}`;
-                                            }
-                                            allChaptersMap.set(chapterUrl, finalChapterTitle);
-                                        }
-                                    } catch (e) {
-                                        console.warn("解析单个章节失败:", e);
-                                        continue;
-                                    }
-                                }
-                                if (groupChapters.size > 0) {
-                                    groupedChapters.set(groupTitle, groupChapters);
-                                }
-                            }
-                        } catch (e) {
-                            console.warn("解析章节组别失败:", e);
-                            continue;
-                        }
-                    }
-                
-                    if (allChaptersMap.size === 0) {
-                        console.warn("使用备用章节解析方法");
-                        let allChapterPattern = /<li>\s*<a href="([^"]+)"[^>]*>\s*<span>([^<]+)<\/span>\s*<\/a>\s*<\/li>/g;
-                        
-                        let match;
-                        while ((match = allChapterPattern.exec(html)) !== null) {
-                            try {
-                                if (match && match[1] && match[2]) {
-                                    let chapterUrl = match[1];
-                                    let chapterTitle = match[2].trim();
-                                    if (!chapterUrl.startsWith('http')) {
-                                        chapterUrl = 'https://m.ykmh.net' + (chapterUrl.startsWith('/') ? chapterUrl : '/' + chapterUrl);
-                                    }
-                                    
-                                    allChaptersMap.set(chapterUrl, chapterTitle);
-                                }
-                            } catch (e) {
-                                console.warn("解析单个章节失败:", e);
-                                continue;
-                            }
-                        }
-                    }
-                    if (groupedChapters.size > 1) {
-                        console.log("使用多分组模式");
-                        return groupedChapters;
-                    }
-                    console.log("使用合并模式");
-                    return allChaptersMap;
-                    
-                } catch (error) {
-                    console.error("parseChapters 总体错误:", error);
-                }
-                
-                return allChaptersMap;
-            }
-            function parseRecommends(html) {
-                let recommends = [];
-                try {
-                    if (!html || typeof html !== 'string') {
-                        return recommends;
-                    }
-
-                    let recommendPattern = /<li class="list-comic" data-key="[^"]*">\s*<a class="ImgA" href="([^"]+)"><mip-img src="([^"]+)"[^>]*alt="([^"]*)"[^>]*><\/mip-img><\/a>\s*<a class="txtA" href="[^"]+">([^<]+)<\/a>/g;
-                    
-                    let match;
-                    let count = 0;
-                    while ((match = recommendPattern.exec(html)) !== null && count < 10) {
-                        try {
-                            if (match && match[1] && match[2]) {
-                                let recUrl = match[1];
-                                let recCover = match[2];
-                                let recTitle = (match[4] && match[4].trim()) || (match[3] && match[3].trim()) || "未知标题";              
-                                recommends.push(new Comic({
-                                    id: recUrl,
-                                    title: recTitle,
-                                    cover: recCover
-                                }));
-                                count++;
-                            }
-                        } catch (e) {
-                            console.warn("解析单个推荐漫画失败:", e);
-                            continue;
-                        }
-                    }
-                } catch (error) {
-                    console.error("parseRecommends 总体错误:", error);
-                }
-                
-                return recommends;
-            }
-
+            const doc = new HtmlDocument(res.body);
             try {
-                this.comic.id = id;
-                if (!res.body || typeof res.body !== 'string') {
-                    throw "响应内容为空或格式错误";
-                }
-                
-                let comicInfo = parseComicInfo(res.body);
-                let chapters = parseChapters(res.body);
-                let recommends = parseRecommends(res.body);
-                comicInfo = comicInfo || {};
-                if (!comicInfo.title) comicInfo.title = "未知标题";
-                if (!comicInfo.author) comicInfo.author = "未知作者";
-                if (!comicInfo.status) comicInfo.status = "未知状态";
-                if (!comicInfo.description) comicInfo.description = "暂无描述";
-                if (!comicInfo.cover) comicInfo.cover = "https://m.ykmh.net/images/default/cover.png";
-                if (!comicInfo.tags || !Array.isArray(comicInfo.tags)) comicInfo.tags = [];
-                let updateInfo = "暂无更新";
-                try {
-                    if (chapters && chapters.size > 0) {
-                        let latestChapter = null;
-                        let firstValue = Array.from(chapters.values())[0];
-                        if (firstValue instanceof Map) {
-                            for (let groupChapters of chapters.values()) {
-                                if (groupChapters.size > 0) {
-                                    latestChapter = Array.from(groupChapters.values())[0];
-                                    break;
-                                }
-                            }
-                        } else {
-                            latestChapter = firstValue;
-                        }
-                        
-                        if (latestChapter) {
-                            updateInfo = `更新至：${latestChapter}`;
-                        }
-                    }
-                } catch (e) {
-                    console.warn("获取更新信息失败:", e);
-                }
-                let mappedStatus = comicInfo.status;
-                try {
-                    if (YKMHSource.comic_status && comicInfo.status) {
-                        mappedStatus = YKMHSource.comic_status[comicInfo.status];
-                        if (!mappedStatus) {
-                            if (comicInfo.status.includes('连载')) {
-                                mappedStatus = "ongoing";
-                            } else if (comicInfo.status.includes('完结')) {
-                                mappedStatus = "completed";
-                            } else if (comicInfo.status.includes('暂停') || comicInfo.status.includes('休刊')) {
-                                mappedStatus = "paused";
-                            } else {
-                                mappedStatus = comicInfo.status; // 保持原状态
+                const titleEl = doc.querySelector("#comicName");
+                const title = titleEl ? String(titleEl.text || "").trim() : "未知标题";
+
+                const coverEl = doc.querySelector("#Cover mip-img, #Cover img, mip-img");
+                const coverAttr = coverEl && coverEl.attributes ? (coverEl.attributes["src"] || coverEl.attributes["data-src"]) : "";
+                const cover = coverAttr ? this.resolveUrl(coverAttr, this.mobileUrl) : `${this.mobileUrl}/images/default/cover.png`;
+
+                let author = "未知作者";
+                let status = "未知状态";
+                const tags = [];
+                let updateTime = "";
+
+                for (const item of doc.querySelectorAll(".Introduct_Sub .txtItme, p.txtItme")) {
+                    if (item.querySelector(".icon01")) {
+                        const a = item.querySelector("a");
+                        const text = a ? String(a.text || "").trim() : String(item.text || "").trim();
+                        if (text) author = text;
+                    } else if (item.querySelector(".icon02")) {
+                        for (const a of item.querySelectorAll("a")) {
+                            const tagText = String(a.text || "").replace(/^#/, "").trim();
+                            if (!tagText) continue;
+                            if (tagText === "连载中" || tagText === "已完结" || tagText === "完结" ||
+                                tagText === "连载" || tagText === "暂停" || tagText === "休刊") {
+                                status = tagText;
+                            } else if (!tags.includes(tagText)) {
+                                tags.push(tagText);
                             }
                         }
                     }
-                } catch (e) {
-                    console.warn("状态映射失败:", e);
-                    mappedStatus = comicInfo.status;
+                    const dateEl = item.querySelector(".date");
+                    if (dateEl && dateEl.text) {
+                        updateTime = String(dateEl.text).trim();
+                    }
                 }
 
-                return {
-                    title: comicInfo.title,
-                    cover: comicInfo.cover,
-                    description: comicInfo.description,
+                const descEl = doc.querySelector("#full-des") || doc.querySelector("#simple-des") || doc.querySelector("#showmore-des");
+                const description = descEl
+                    ? String(descEl.text || "").replace(/^\s*介绍:\s*/, "").trim()
+                    : "暂无描述";
+
+                const groupedChapters = new Map();
+                const allChaptersMap = new Map();
+                for (const section of doc.querySelectorAll(".comic-chapters")) {
+                    const titleNode = section.querySelector(".Title");
+                    const groupTitle = titleNode ? String(titleNode.text || "").trim() : "连载列表";
+                    const groupMap = new Map();
+                    for (const link of section.querySelectorAll("ul li a")) {
+                        const href = link.attributes ? link.attributes["href"] : "";
+                        const span = link.querySelector("span");
+                        const chTitle = (span ? String(span.text || "") : String(link.text || "")).trim();
+                        if (!href || !chTitle) continue;
+                        const chUrl = this.resolveUrl(href, this.mobileUrl);
+                        groupMap.set(chUrl, chTitle);
+                        const finalTitle = groupTitle !== "连载列表" ? `[${groupTitle}] ${chTitle}` : chTitle;
+                        allChaptersMap.set(chUrl, finalTitle);
+                    }
+                    if (groupMap.size > 0) {
+                        groupedChapters.set(groupTitle, groupMap);
+                    }
+                }
+
+                if (allChaptersMap.size === 0) {
+                    for (const link of doc.querySelectorAll(".chapter-body li > a")) {
+                        const href = link.attributes ? link.attributes["href"] : "";
+                        const span = link.querySelector("span");
+                        const chTitle = (span ? String(span.text || "") : String(link.text || "")).trim();
+                        if (!href || !chTitle) continue;
+                        allChaptersMap.set(this.resolveUrl(href, this.mobileUrl), chTitle);
+                    }
+                }
+
+                const chapters = groupedChapters.size > 1 ? groupedChapters : allChaptersMap;
+
+                const recommend = [];
+                for (const item of doc.querySelectorAll(".list-comic")) {
+                    if (recommend.length >= 10) break;
+                    const a = item.querySelector("a.ImgA, a");
+                    const txtA = item.querySelector("a.txtA");
+                    const img = item.querySelector("mip-img, img");
+                    const recHref = a && a.attributes ? a.attributes["href"] : "";
+                    const recSrc = img && img.attributes ? (img.attributes["src"] || img.attributes["data-src"]) : "";
+                    const recTitle = txtA ? String(txtA.text || "").trim() : "";
+                    if (recHref && recTitle) {
+                        recommend.push(new Comic({
+                            id: recHref,
+                            title: recTitle,
+                            cover: this.resolveUrl(recSrc, this.mobileUrl)
+                        }));
+                    }
+                }
+
+                const mappedStatus = YKMHSource.comic_status[status] || status;
+
+                return new ComicDetails({
+                    title: title,
+                    cover: cover,
+                    description: description,
+                    updateTime: updateTime || undefined,
                     tags: {
-                        "作者": [comicInfo.author],
+                        "作者": [author],
                         "状态": [mappedStatus],
-                        "更新": [updateInfo],
-                        "标签": comicInfo.tags
+                        "标签": tags
                     },
-                    chapters: chapters || new Map(),
-                    recommend: recommends || []
-                };
-                
-            } catch (error) {
-                console.error("loadInfo详细错误:", error);
-                throw `解析漫画信息失败: ${error.message || error}`;
+                    chapters: chapters,
+                    recommend: recommend,
+                    url: targetUrl,
+                });
+            } finally {
+                doc.dispose();
             }
         },
+
         loadEp: async (comicId, epId) => {
-            if (!comicId || typeof comicId !== 'string') {
+            if (!comicId || typeof comicId !== "string") {
                 throw "漫画ID不能为空";
             }
-            
-            if (!epId || typeof epId !== 'string') {
+            if (!epId || typeof epId !== "string") {
                 throw "章节ID不能为空";
             }
+
             let chapterUrl = epId;
-            if (!chapterUrl.startsWith('http')) {
-                chapterUrl = 'https://m.ykmh.net' + (chapterUrl.startsWith('/') ? chapterUrl : '/' + chapterUrl);
-            } else if (chapterUrl.startsWith('https://www.ykmh.net/')) {
-                chapterUrl = chapterUrl.replace('https://www.ykmh.net/', 'https://m.ykmh.net/');
+            if (!chapterUrl.startsWith("http")) {
+                chapterUrl = this.mobileUrl + (chapterUrl.startsWith("/") ? chapterUrl : "/" + chapterUrl);
+            } else if (chapterUrl.startsWith("https://www.ykmh.net/")) {
+                chapterUrl = chapterUrl.replace("https://www.ykmh.net/", `${this.mobileUrl}/`);
             }
-            let res = await Network.get(chapterUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Mobile/15E148 Safari/604.1'
-                }
-            });
+
+            const [res, imageHost] = await Promise.all([
+                Network.get(chapterUrl, this.mobileHeaders),
+                this.getImageHost()
+            ]);
             if (res.status !== 200) {
                 throw `请求章节失败，状态码: ${res.status}`;
             }
-            function parseChapterImages(html) {
-                let images = [];
-                let scriptMatch = html.match(/var\s+chapterImages\s*=\s*(\[.*?\]);/);
-                if (scriptMatch) {
-                    try {
-                        let imageList = JSON.parse(scriptMatch[1]);
-                        images = imageList.map(img => {
-                            if (!img.startsWith('http')) {
-                                return 'https://m.ykmh.net' + (img.startsWith('/') ? img : '/' + img);
-                            }
-                            return img;
-                        });
-                    } catch (e) {
-                    }
-                }
-                if (images.length === 0) {
-                    let imgPattern = /<img[^>]+src="([^"]+)"[^>]*>/g;
-                    let match;
-                    while ((match = imgPattern.exec(html)) !== null) {
-                        let imgSrc = match[1];
-                        if (imgSrc.includes('cover') || imgSrc.includes('avatar') || 
-                            imgSrc.includes('logo') || imgSrc.includes('icon') ||
-                            imgSrc.includes('banner')) {
-                            continue;
-                        }
-                        
-                        if (!imgSrc.startsWith('http')) {
-                            imgSrc = 'https://m.ykmh.net' + (imgSrc.startsWith('/') ? imgSrc : '/' + imgSrc);
-                        }
-                        
-                        images.push(imgSrc);
-                    }
-                }
-                if (images.length === 0) {
-                    let containerPattern = /<div[^>]*class="[^"]*chapter[^"]*"[^>]*>(.*?)<\/div>/gs;
-                    let containerMatch = html.match(containerPattern);
-                    
-                    if (containerMatch) {
-                        let containerHtml = containerMatch[1];
-                        let imgPattern = /<img[^>]+src="([^"]+)"/g;
-                        let match;
-                        while ((match = imgPattern.exec(containerHtml)) !== null) {
-                            let imgSrc = match[1];
-                            if (!imgSrc.startsWith('http')) {
-                                imgSrc = 'https://m.ykmh.net' + (imgSrc.startsWith('/') ? imgSrc : '/' + imgSrc);
-                            }
-                            images.push(imgSrc);
+
+            const html = String(res.body || "");
+            const images = [];
+            const scriptMatch = /var\s+chapterImages\s*=\s*(\[[\s\S]*?\]);/.exec(html);
+            const pathMatch = /var\s+chapterPath\s*=\s*"([^"]*)";/.exec(html);
+            const chapterPath = pathMatch ? pathMatch[1] : "";
+
+            if (scriptMatch) {
+                try {
+                    const imageList = JSON.parse(scriptMatch[1]);
+                    for (const rawImg of imageList) {
+                        const img = String(rawImg || "").replace(/\\\//g, "/");
+                        if (!img) continue;
+                        if (/^https?:\/\//i.test(img)) {
+                            images.push(img);
+                        } else if (img.startsWith("/")) {
+                            images.push((imageHost || this.mobileUrl) + img);
+                        } else {
+                            const host = imageHost || this.mobileUrl;
+                            images.push(`${host}/${chapterPath}${img}`);
                         }
                     }
-                }
-                
-                return images;
+                } catch (_) {}
             }
 
-            try {
-                let images = parseChapterImages(res.body);
-                if (images.length === 0) {
-                    console.warn("未找到章节图片，可能需要进一步的页面解析");
+            if (images.length === 0) {
+                const doc = new HtmlDocument(html);
+                try {
+                    for (const img of doc.querySelectorAll("mip-img, img")) {
+                        const attrs = img.attributes || {};
+                        const src = attrs["data-src"] || attrs["src"];
+                        if (!src) continue;
+                        if (/cover|avatar|logo|icon|banner/i.test(src)) continue;
+                        images.push(this.resolveUrl(src, imageHost || this.mobileUrl));
+                    }
+                } finally {
+                    doc.dispose();
                 }
-                
-                return { images: images || [] };
-                
-            } catch (error) {
-                throw `解析章节图片失败: ${error.message || error}`;
             }
+
+            return { images };
         },
+
         onClickTag: (namespace, tag) => {
             if (namespace === "标签") {
-                let r_tag = YKMHSource.category_param_dict[tag];
-                return {
-                    action: 'category',
-                    keyword: `${tag}`,
-                    param: `${r_tag}`,
+                const param = YKMHSource.category_param_dict[tag];
+                if (param !== undefined) {
+                    return {
+                        page: "category",
+                        attributes: {
+                            category: tag,
+                            param: param,
+                        }
+                    };
                 }
             }
-            throw "未支持此类Tag检索"
+            return {
+                page: "search",
+                attributes: {
+                    keyword: tag
+                }
+            };
+        },
+
+        link: {
+            domains: ["www.ykmh.net", "m.ykmh.net"],
+            linkToId: (url) => {
+                const match = /https?:\/\/(?:www|m)\.ykmh\.net(\/manhua\/[^?#]+)/.exec(String(url || ""));
+                return match ? match[1] : null;
+            }
         }
     }
 }

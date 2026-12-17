@@ -1,46 +1,45 @@
+/** @type {import('./_venera_.js')} */
 class MXS extends ComicSource {
     // 漫画源基本信息
     name = "漫小肆";
     key = "mxs";
-    version = "1.0.0";
+    version = "1.0.1";
     minAppVersion = "1.5.0";
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/mxs.js";
 
     // 漫画源设置项
     settings = {
-        // 域名选择功能
         domains: {
             title: "选择域名",
             type: "select",
             options: [
+                { value: "https://www.jjmhw2.top", text: "jjmhw2.top" },
+                { value: "https://www.jjmh.top", text: "jjmh.top" },
+                { value: "https://mxs13.cc", text: "mxs13.cc" },
                 { value: "https://www.mxshm.top", text: "mxshm.top" },
                 { value: "https://www.jjmhw1.top", text: "jjmhw1.top" },
-                { value: "https://www.jjmh.top", text: "jjmh.top" },
                 { value: "https://www.jjmh.cc", text: "jjmh.cc" },
                 { value: "https://www.wzd1.cc", text: "wzd1.cc" },
                 { value: "https://www.wzdhm1.cc", text: "wzdhm1.cc" },
                 { value: "https://www.ikanwzd.cc", text: "ikanwzd.cc" }
             ],
-            default: "https://www.mxshm.top"
+            default: "https://www.jjmhw2.top"
         },
-        
-        // 域名检测功能
+
         domainCheck: {
             title: "检测当前域名",
             type: "callback",
             buttonText: "检测",
             callback: () => {
-                const currentDomain = this.loadSetting("domains");
+                const currentDomain = this.baseUrl;
                 const startTime = Date.now();
                 let isCompleted = false;
-                
-                // 显示加载对话框
+
                 const loadingId = UI.showLoading(() => {
                     UI.showMessage("检测已取消");
                     isCompleted = true;
                 });
-                
-                // 10秒超时检测
+
                 setTimeout(() => {
                     if (!isCompleted) {
                         UI.cancelLoading(loadingId);
@@ -48,9 +47,8 @@ class MXS extends ComicSource {
                         isCompleted = true;
                     }
                 }, 10000);
-                
-                // 测试网络连接
-                Network.get(currentDomain).then(res => {
+
+                Network.get(currentDomain, this.headers).then(() => {
                     if (isCompleted) return;
                     const delay = Date.now() - startTime;
                     UI.cancelLoading(loadingId);
@@ -66,114 +64,142 @@ class MXS extends ComicSource {
         }
     };
 
-    // 获取基础URL
     get baseUrl() {
-        return this.loadSetting("domains");
+        return String(this.loadSetting("domains") || "https://www.jjmhw2.top").trim().replace(/\/+$/, "");
+    }
+
+    get headers() {
+        return {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+            "Referer": this.baseUrl + "/"
+        };
+    }
+
+    resolveUrl(url) {
+        if (!url) return "";
+        const val = String(url).trim();
+        if (val.startsWith("//")) return "https:" + val;
+        if (val.startsWith("/")) return this.baseUrl + val;
+        return val;
+    }
+
+    extractCover(item, id) {
+        const coverEl = item.querySelector(".mh-cover");
+        const style = coverEl && coverEl.attributes ? coverEl.attributes["style"] : "";
+        if (style && style.includes("url(")) {
+            const match = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(style);
+            if (match && match[1]) {
+                return this.resolveUrl(match[1]);
+            }
+        }
+        const img = item.querySelector("img");
+        const imgSrc = img && img.attributes ? (img.attributes["data-original"] || img.attributes["src"]) : "";
+        if (imgSrc) return this.resolveUrl(imgSrc);
+        return `${this.baseUrl}/static/upload/book/${id}/cover.jpg`;
     }
 
     // 解析普通漫画列表
     parseComicList(items) {
         const comics = [];
-        
-        for (let item of items) {
-            // 提取漫画ID
-            const linkElem = item.querySelector("a[href^='/book/']");
-            const id = linkElem.attributes.href.split("/").pop();
-            
-            // 提取标题和作者
-            const title = item.querySelector(".title a")?.text?.trim();
-            const author = item.querySelector("span a")?.text?.trim();
-            
-            // 提取描述信息
-            const description = item.querySelector(".chapter")?.text?.replace(/^更新/, "")?.replace(/\s+/g, " ")?.trim() || item.querySelector(".zl")?.text?.trim();
 
-            // 验证必要字段并创建漫画对象
+        for (const item of items) {
+            const linkElem = item.querySelector("a[href*='/book/']");
+            const href = linkElem && linkElem.attributes ? linkElem.attributes["href"] : "";
+            const id = href ? href.split("/").filter(Boolean).pop() : "";
+
+            const titleElem = item.querySelector(".title a") || item.querySelector("h2.title a") || linkElem;
+            const title = titleElem ? String(titleElem.text || "").trim() : "";
+            const authorElem = item.querySelector("span a");
+            const author = authorElem ? String(authorElem.text || "").trim() : "";
+
+            const chapterElem = item.querySelector(".chapter");
+            const zlElem = item.querySelector(".zl");
+            const description = chapterElem
+                ? String(chapterElem.text || "").replace(/^更新/, "").replace(/\s+/g, " ").trim()
+                : (zlElem ? String(zlElem.text || "").trim() : "");
+
             if (id && title) {
                 comics.push(new Comic({
                     id: id,
                     title: title,
                     subTitle: author,
-                    cover: `${this.baseUrl}/static/upload/book/${id}/cover.jpg`,
+                    cover: this.extractCover(item, id),
                     description: description
                 }));
             }
         }
-        
+
         return comics;
     }
 
     // 解析热门漫画列表
     parseHotComicList(items) {
         const comics = [];
-        
-        for (let item of items) {
-            // 提取漫画ID
-            const linkElem = item.querySelector(".cover a[href^='/book/']");
-            const id = linkElem.attributes.href.split("/").pop();
-            
-            // 提取标题、作者和点击量
-            const title = item.querySelector(".info .title a")?.text?.trim();
-            const author = item.querySelector(".info .desc")?.text?.trim();
-            const clickCount = item.querySelector(".info .subtitle span a")?.text?.trim();
 
-            // 提取标签信息
+        for (const item of items) {
+            const linkElem = item.querySelector(".cover a[href*='/book/']") || item.querySelector("a[href*='/book/']");
+            const href = linkElem && linkElem.attributes ? linkElem.attributes["href"] : "";
+            const id = href ? href.split("/").filter(Boolean).pop() : "";
+
+            const titleElem = item.querySelector(".info .title a") || item.querySelector(".title a");
+            const title = titleElem ? String(titleElem.text || "").trim() : "";
+            const authorElem = item.querySelector(".info .desc");
+            const author = authorElem ? String(authorElem.text || "").trim() : "";
+            const clickElem = item.querySelector(".info .subtitle span a");
+            const clickCount = clickElem ? String(clickElem.text || "").trim() : "";
+
             const tags = [];
-            const tagElems = item.querySelectorAll(".info .tag a");
-            for (let tagElem of tagElems) {
-                if (tagElem.text) tags.push(tagElem.text.trim());
+            for (const tagElem of item.querySelectorAll(".info .tag a")) {
+                if (tagElem.text) tags.push(String(tagElem.text).trim());
             }
 
-            // 验证必要字段并创建漫画对象
             if (id && title) {
                 comics.push(new Comic({
                     id: id,
                     title: title,
                     subTitle: author,
-                    cover: `${this.baseUrl}/static/upload/book/${id}/cover.jpg`,
+                    cover: this.extractCover(item, id),
                     tags: tags,
-                    description: `热度: 🔥${clickCount}`
+                    description: clickCount ? `热度: 🔥${clickCount}` : ""
                 }));
             }
         }
-        
+
         return comics;
     }
 
     // 解析评论列表
     parseCommentList(items) {
         const comments = [];
-        
-        for (let item of items) {
-            // 提取评论信息
-            const userName = item.querySelector(".title")?.text?.trim();
-            const content = item.querySelector(".content")?.text?.trim();
-            const time = item.querySelector(".bottom")?.text?.match(/\d{4}-\d{2}-\d{2}/)?.[0]?.trim();
-            const avatar = item.querySelector(".cover img")?.attributes?.src;
 
-            // 验证必要字段并创建评论对象
+        for (const item of items) {
+            const titleEl = item.querySelector(".title");
+            const contentEl = item.querySelector(".content");
+            const bottomEl = item.querySelector(".bottom");
+            const imgEl = item.querySelector(".cover img");
+            const userName = titleEl ? String(titleEl.text || "").trim() : "";
+            const content = contentEl ? String(contentEl.text || "").trim() : "";
+            const timeMatch = bottomEl ? String(bottomEl.text || "").match(/\d{4}-\d{2}-\d{2}/) : null;
+            const avatar = imgEl && imgEl.attributes ? imgEl.attributes["src"] : "";
+
             if (userName && content) {
                 comments.push(new Comment({
                     userName: userName,
-                    avatar: `${this.baseUrl}${avatar}`,
+                    avatar: avatar ? this.resolveUrl(avatar) : "",
                     content: content,
-                    time: time
+                    time: timeMatch ? timeMatch[0].trim() : ""
                 }));
             }
         }
-        
+
         return comments;
     }
 
-    // 执行网络请求并返回HTML文档对象
     async fetchDocument(url) {
-        const res = await Network.get(url, {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        });
-        
+        const res = await Network.get(url, this.headers);
         if (res.status !== 200) {
             throw `请求失败: ${res.status}`;
         }
-        
         return new HtmlDocument(res.body);
     }
 
@@ -182,41 +208,40 @@ class MXS extends ComicSource {
         {
             title: "漫小肆",
             type: "multiPartPage",
-            load: async (page) => {
+            load: async () => {
                 const doc = await this.fetchDocument(this.baseUrl);
+                try {
+                    const updateSection = {
+                        title: "最近更新",
+                        comics: this.parseComicList(doc.querySelectorAll(".index-manga .mh-item")),
+                        viewMore: {
+                            page: "category",
+                            attributes: { category: "最近更新" }
+                        }
+                    };
 
-                // 最近更新部分
-                const updateSection = {
-                    title: "最近更新",
-                    comics: this.parseComicList(doc.querySelectorAll(".index-manga .mh-item")),
-                    viewMore: {
-                        page: "category",
-                        attributes: { category: "最近更新" }
-                    }
-                };
+                    const hotSection = {
+                        title: "热门漫画",
+                        comics: this.parseHotComicList(doc.querySelectorAll(".index-original .index-original-list li")),
+                        viewMore: {
+                            page: "category",
+                            attributes: { category: "排行榜" }
+                        }
+                    };
 
-                // 热门漫画部分
-                const hotSection = {
-                    title: "热门漫画",
-                    comics: this.parseHotComicList(doc.querySelectorAll(".index-original .index-original-list li")),
-                    viewMore: {
-                        page: "category", 
-                        attributes: { category: "排行榜" }
-                    }
-                };
+                    const endSection = {
+                        title: "完结优选",
+                        comics: this.parseComicList(doc.querySelectorAll(".box-body .mh-item")),
+                        viewMore: {
+                            page: "category",
+                            attributes: { category: "全部漫画" }
+                        }
+                    };
 
-                // 完结优选部分
-                const endSection = {
-                    title: "完结优选",
-                    comics: this.parseComicList(doc.querySelectorAll(".box-body .mh-item")),
-                    viewMore: {
-                        page: "category",
-                        attributes: { category: "全部漫画" }
-                    }
-                };
-
-                doc.dispose();
-                return [updateSection, hotSection, endSection];
+                    return [updateSection, hotSection, endSection].filter((s) => s.comics.length > 0);
+                } finally {
+                    doc.dispose();
+                }
             }
         }
     ];
@@ -236,7 +261,7 @@ class MXS extends ComicSource {
                 type: "fixed",
                 categories: [
                     "都市", "校园", "青春", "性感", "长腿", "多人", "御姐", "巨乳",
-                    "新婚", "媳妇", "暧昧", "清纯", "调教", "少妇", "风骚", "同居", 
+                    "新婚", "媳妇", "暧昧", "清纯", "调教", "少妇", "风骚", "同居",
                     "淫乱", "好友", "女神", "诱惑", "偷情", "出轨", "正妹", "家教"
                 ],
                 itemType: "category"
@@ -247,88 +272,87 @@ class MXS extends ComicSource {
 
     // === 分类漫画加载配置 ===
     categoryComics = {
-        // 加载分类漫画
         load: async (category, param, options, page) => {
-            // 根据分类构建不同的请求URL
+            const currentPage = Number(page || 1);
             let url;
             if (category === "最近更新") {
-                url = `${this.baseUrl}/update?page=${page}`;
+                url = `${this.baseUrl}/update?page=${currentPage}`;
             } else if (category === "排行榜") {
                 url = `${this.baseUrl}/rank`;
             } else {
-                const tag = (category !== "全部漫画") ? category : "全部";
-                const area = options[0] || "-1";
-                const end = options[1] || "-1";
-                url = `${this.baseUrl}/booklist?tag=${encodeURIComponent(tag)}&area=${area}&end=${end}&page=${page}`;
+                const tag = (category && category !== "全部漫画") ? category : "全部";
+                const area = (options && options[0]) || "-1";
+                const end = (options && options[1]) || "-1";
+                url = `${this.baseUrl}/booklist?tag=${encodeURIComponent(tag)}&area=${encodeURIComponent(area)}&end=${encodeURIComponent(end)}&page=${currentPage}`;
             }
 
             const doc = await this.fetchDocument(url);
-            let comics = [];
+            try {
+                let comics = [];
+                if (category === "排行榜") {
+                    const selectedRank = (options && options[0]) || "total";
+                    const rankMapping = {
+                        "total": "总榜",
+                        "new": "新书榜",
+                        "popular": "人气榜",
+                        "end": "完结榜",
+                        "recommend": "推荐榜"
+                    };
 
-            // 排行榜特殊处理
-            if (category === "排行榜") {
-                const selectedRank = options[0] || "new";
-                const rankMapping = {
-                    "new": "新书榜",
-                    "popular": "人气榜", 
-                    "end": "完结榜",
-                    "recommend": "推荐榜"
-                };
-
-                // 查找对应的排行榜列表
-                const rankLists = doc.querySelectorAll(".mh-list.col3.top-cat li");
-                let targetList = null;
-
-                for (let list of rankLists) {
-                    const titleElem = list.querySelector(".title");
-                    if (titleElem) {
-                        const title = titleElem.text.trim();
-                        if (title === rankMapping[selectedRank]) {
+                    const rankLists = doc.querySelectorAll(".mh-list.col3.top-cat > li");
+                    let targetList = null;
+                    for (const list of rankLists) {
+                        const titleElem = list.querySelector(".title");
+                        if (titleElem && String(titleElem.text || "").trim().includes(rankMapping[selectedRank] || "")) {
                             targetList = list;
                             break;
                         }
                     }
+
+                    if (!targetList && rankLists.length > 0) {
+                        targetList = rankLists[0];
+                    }
+                    if (!targetList) {
+                        throw "未找到对应的排行榜";
+                    }
+
+                    comics = this.parseComicList(targetList.querySelectorAll(".mh-item, .mh-itme-top"));
+                    return { comics, maxPage: 1 };
                 }
 
-                if (!targetList) {
-                    doc.dispose();
-                    throw "未找到对应的排行榜";
-                }
+                const listItems = doc.querySelectorAll(".mh-list.col7 .mh-item");
+                comics = this.parseComicList(listItems.length > 0 ? listItems : doc.querySelectorAll(".mh-item"));
 
-                comics = this.parseComicList(targetList.querySelectorAll(".mh-item.horizontal, .mh-itme-top"));
-            } else {
-                // 普通分类处理
-                comics = this.parseComicList(doc.querySelectorAll(".mh-list.col7 .mh-item"));
-            }
-
-            // 解析最大页数（排行榜不分页）
-            let maxPage = 1;
-            if (category !== "排行榜") {
+                let maxPage = currentPage;
                 const pageLinks = doc.querySelectorAll(".pagination a[href*='page=']");
-                for (let link of pageLinks) {
-                    const match = link.attributes.href.match(/page=(\d+)/);
+                for (const link of pageLinks) {
+                    const match = /page=(\d+)/.exec(String(link.attributes["href"] || ""));
                     if (match) {
-                        const pageNum = parseInt(match[1]);
+                        const pageNum = parseInt(match[1], 10);
                         if (!isNaN(pageNum) && pageNum > maxPage) {
                             maxPage = pageNum;
                         }
                     }
                 }
-            }
+                if (maxPage === currentPage && doc.querySelector("a#nextPage") !== null) {
+                    maxPage = currentPage + 1;
+                }
 
-            doc.dispose();
-            return { comics, maxPage };
+                return { comics, maxPage };
+            } finally {
+                doc.dispose();
+            }
         },
 
-        // 动态加载分类选项
-        optionLoader: async (category, param) => {
+        optionLoader: async (category) => {
             if (category === "最近更新") {
                 return [];
             } else if (category === "排行榜") {
                 return [{
                     options: [
+                        "total-总榜",
                         "new-新书榜",
-                        "popular-人气榜", 
+                        "popular-人气榜",
                         "end-完结榜",
                         "recommend-推荐榜"
                     ]
@@ -338,8 +362,8 @@ class MXS extends ComicSource {
                     {
                         label: "地区",
                         options: [
-                            "-全部",
-                            "1-韩国", 
+                            "-1-全部",
+                            "1-韩国",
                             "2-日本",
                             "3-台湾"
                         ]
@@ -347,7 +371,7 @@ class MXS extends ComicSource {
                     {
                         label: "状态",
                         options: [
-                            "-全部",
+                            "-1-全部",
                             "0-连载",
                             "1-完结"
                         ]
@@ -359,147 +383,183 @@ class MXS extends ComicSource {
 
     // === 搜索功能配置 ===
     search = {
-        // 搜索漫画
-        load: async (keyword, options, page) => {
+        load: async (keyword) => {
             const url = `${this.baseUrl}/search?keyword=${encodeURIComponent(keyword)}`;
             const doc = await this.fetchDocument(url);
-            const comics = this.parseComicList(doc.querySelectorAll(".mh-item"));
-            
-            doc.dispose();
-            return {
-                comics: comics,
-                maxPage: 1
-            };
+            try {
+                const comics = this.parseComicList(doc.querySelectorAll(".mh-item"));
+                return {
+                    comics: comics,
+                    maxPage: 1
+                };
+            } finally {
+                doc.dispose();
+            }
         },
         enableTagsSuggestions: false
     };
 
     // === 漫画详情和阅读功能配置 ===
     comic = {
-        // 加载漫画详情
         loadInfo: async (id) => {
             const url = `${this.baseUrl}/book/${id}`;
             const doc = await this.fetchDocument(url);
+            try {
+                const titleEl = doc.querySelector(".banner_detail_form .info h1") || doc.querySelector(".info h1");
+                const title = titleEl ? String(titleEl.text || "").trim() : "";
 
-            // 提取标题信息
-            const title = doc.querySelector(".info h1")?.text?.trim();
+                const coverImg = doc.querySelector(".banner_detail_form .cover img") || doc.querySelector(".cover img");
+                const coverAttr = coverImg && coverImg.attributes ? (coverImg.attributes["src"] || coverImg.attributes["data-original"]) : "";
+                const cover = coverAttr ? this.resolveUrl(coverAttr) : `${this.baseUrl}/static/upload/book/${id}/cover.jpg`;
 
-            // 提取副标题信息（别名和作者）
-            let author = "";
-            let subTitle = "";
-            const subTitleElems = doc.querySelectorAll(".info .subtitle");
-            for (let elem of subTitleElems) {
-                const text = elem.text;
-                if (text.includes("别名：")) subTitle = text.replace("别名：", "").trim();
-                if (text.includes("作者：")) author = text.replace("作者：", "").trim();
-            }
-            const authors = author ? author.split("&").map(a => a.trim()).filter(a => a) : [];
-
-            // 提取其他信息（状态、地区、更新时间、点击量和描述信息）
-            let status = "";
-            let area = "";
-            let updateTime = "";
-            let clickCount = "";
-            const tipElems = doc.querySelectorAll(".info .tip span");
-            for (let elem of tipElems) {
-                const text = elem.text;
-                if (text.includes("状态：")) status = elem.querySelector("span")?.text?.trim();
-                if (text.includes("地区：")) area = elem.querySelector("a")?.text?.trim();
-                if (text.includes("更新时间：")) updateTime = elem.text.replace("更新时间：", "").trim();
-                if (text.includes("点击：")) clickCount = elem.text.replace("点击：", "").trim();
-            }
-            const description = doc.querySelector(".info .content")?.text?.trim();
-
-            // 提取标签信息
-            const tagList = [];
-            const tagElems = doc.querySelectorAll(".info .tip a[href*='tag=']");
-            for (let elem of tagElems) {
-                const tagName = elem.text?.trim();
-                if (tagName) tagList.push(tagName);
-            }
-
-            // 提取章节列表
-            const chapters = {};
-            const chapterElems = doc.querySelectorAll("#detail-list-select li a");
-            for (let elem of chapterElems) {
-                const chapterUrl = elem.attributes?.href;
-                const chapterTitle = elem.text?.trim();
-                if (chapterUrl && chapterTitle) {
-                    const chapterId = chapterUrl.split("/").pop();
-                    if (chapterId) chapters[chapterId] = chapterTitle;
+                let author = "";
+                let subTitle = "";
+                for (const elem of doc.querySelectorAll(".info .subtitle")) {
+                    const text = String(elem.text || "");
+                    if (text.includes("别名：")) subTitle = text.split("别名：").slice(1).join("别名：").trim();
+                    if (text.includes("作者：")) author = text.split("作者：").slice(1).join("作者：").trim();
                 }
-            }
+                const authors = author ? author.split("&").map((a) => a.trim()).filter(Boolean) : [];
 
-            // 提取评论和推荐漫画
-            const comments = this.parseCommentList(doc.querySelectorAll(".view-comment-main .postlist li.dashed"));
-            const recommend = this.parseComicList(doc.querySelectorAll(".index-manga .mh-item"));
+                let status = "";
+                let area = "";
+                let updateTime = "";
+                let clickCount = "";
+                for (const elem of doc.querySelectorAll(".info .tip span")) {
+                    const text = String(elem.text || "");
+                    if (text.includes("状态：")) {
+                        const s = elem.querySelector("span");
+                        status = s ? String(s.text || "").trim() : text.replace("状态：", "").trim();
+                    }
+                    if (text.includes("地区：")) {
+                        const a = elem.querySelector("a");
+                        area = a ? String(a.text || "").trim() : text.replace("地区：", "").trim();
+                    }
+                    if (text.includes("更新时间：")) updateTime = text.replace("更新时间：", "").trim();
+                    if (text.includes("点击：")) clickCount = text.replace("点击：", "").trim();
+                }
 
-            doc.dispose();
-            
-            // 创建并返回漫画详情对象
-            return new ComicDetails({
-                title: title,
-                subTitle: subTitle,
-                cover: `${this.baseUrl}/static/upload/book/${id}/cover.jpg`,
-                description: description,
-                tags: {
+                const contentEl = doc.querySelector(".info .content");
+                const description = contentEl ? String(contentEl.text || "").trim() : "";
+
+                const tagList = [];
+                for (const elem of doc.querySelectorAll(".info .tip a[href*='tag='], .info .tip a")) {
+                    const href = elem.attributes ? String(elem.attributes["href"] || "") : "";
+                    if (!href.includes("tag=") && !href.includes("booklist")) continue;
+                    const tagName = String(elem.text || "").trim();
+                    if (tagName && !tagList.includes(tagName)) tagList.push(tagName);
+                }
+
+                const chapters = new Map();
+                for (const elem of doc.querySelectorAll("#detail-list-select li a")) {
+                    const chapterUrl = elem.attributes ? elem.attributes["href"] : "";
+                    const chapterTitle = String(elem.text || "").trim();
+                    if (chapterUrl && chapterTitle) {
+                        const chapterId = chapterUrl.split("/").filter(Boolean).pop();
+                        if (chapterId) chapters.set(chapterId, chapterTitle);
+                    }
+                }
+
+                const comments = this.parseCommentList(doc.querySelectorAll(".view-comment-main .postlist li.dashed"));
+                const recommend = this.parseComicList(doc.querySelectorAll(".index-manga .mh-item"));
+
+                const tagsObj = {
                     "作者": authors,
                     "题材": tagList,
-                    "地区": [area],
-                    "状态": [status],
-                    "热度": [`🔥${clickCount}`]
-                },
-                chapters: chapters,
-                recommend: recommend,
-                commentCount: comments.length,
-                updateTime: updateTime,
-                url: url,
-                comments: comments
-            });
+                };
+                if (area) tagsObj["地区"] = [area];
+                if (status) tagsObj["状态"] = [status];
+                if (clickCount) tagsObj["热度"] = [`🔥${clickCount}`];
+
+                return new ComicDetails({
+                    title: title,
+                    subTitle: subTitle,
+                    cover: cover,
+                    description: description,
+                    tags: tagsObj,
+                    chapters: chapters,
+                    recommend: recommend,
+                    commentCount: comments.length,
+                    updateTime: updateTime,
+                    url: url,
+                    comments: comments
+                });
+            } finally {
+                doc.dispose();
+            }
         },
 
-        // 加载章节图片
         loadEp: async (comicId, epId) => {
             const url = `${this.baseUrl}/chapter/${epId}`;
             const doc = await this.fetchDocument(url);
+            try {
+                const images = [];
+                const seen = new Set();
+                let elems = doc.querySelectorAll(".comicpage img");
+                if (elems.length === 0) {
+                    elems = doc.querySelectorAll("img.lazy");
+                }
+                for (const img of elems) {
+                    const attrs = img.attributes || {};
+                    const raw = attrs["data-original"] || attrs["src"];
+                    if (!raw) continue;
+                    const resolved = this.resolveUrl(raw);
+                    if (resolved && !seen.has(resolved)) {
+                        seen.add(resolved);
+                        images.push(resolved);
+                    }
+                }
 
-            // 提取懒加载图片
-            const images = [];
-            const imageElems = doc.querySelectorAll("img.lazy");
-            for (let img of imageElems) {
-                const src = img.attributes?.["data-original"];
-                const image = src.replace(/https?:\/\/[^\/]+/, this.baseUrl);
-                if (image) images.push(image);
-            }
+                if (images.length === 0) {
+                    throw "本章中未找到图片";
+                }
 
-            if (images.length === 0) {
+                return { images };
+            } finally {
                 doc.dispose();
-                throw "本章中未找到图片";
             }
-
-            doc.dispose();
-            return {
-                images: images
-            };
         },
 
-        // 加载评论列表
-        loadComments: async (comicId, subId, page, replyTo) => {
+        onImageLoad: (url, comicId, epId) => {
+            const fallbackUrl = String(url || "").replace(/^https?:\/\/[^/]+/, this.baseUrl);
+            const config = {
+                url: url,
+                headers: {
+                    ...this.headers,
+                    "Referer": epId ? `${this.baseUrl}/chapter/${epId}` : `${this.baseUrl}/`
+                }
+            };
+            if (fallbackUrl && fallbackUrl !== url) {
+                config.onLoadFailed = () => ({
+                    url: fallbackUrl,
+                    headers: {
+                        ...this.headers,
+                        "Referer": epId ? `${this.baseUrl}/chapter/${epId}` : `${this.baseUrl}/`
+                    }
+                });
+            }
+            return config;
+        },
+
+        onThumbnailLoad: () => ({
+            headers: this.headers
+        }),
+
+        loadComments: async (comicId) => {
             const url = `${this.baseUrl}/book/${comicId}`;
             const doc = await this.fetchDocument(url);
-
-            const comments = this.parseCommentList(doc.querySelectorAll(".view-comment-main .postlist li.dashed"));
-
-            doc.dispose();
-            return {
-                comments: comments,
-                maxPage: 1
-            };
+            try {
+                const comments = this.parseCommentList(doc.querySelectorAll(".view-comment-main .postlist li.dashed"));
+                return {
+                    comments: comments,
+                    maxPage: 1
+                };
+            } finally {
+                doc.dispose();
+            }
         },
 
-        // 处理标签点击事件
         onClickTag: (namespace, tag) => {
-            // 作者标签跳转到搜索页面
             if (namespace === "作者") {
                 return {
                     page: "search",
@@ -508,16 +568,22 @@ class MXS extends ComicSource {
                     }
                 };
             }
-            // 题材标签跳转到分类页面
-            else if (namespace === "题材") {
-                return {
-                    page: "category",
-                    attributes: {
-                        category: tag
-                    }
-                };
+            return {
+                page: "category",
+                attributes: {
+                    category: tag
+                }
+            };
+        },
+
+        link: {
+            domains: ["www.jjmhw2.top", "www.jjmh.top", "mxs13.cc", "www.mxshm.top"],
+            linkToId: (url) => {
+                const match = /\/book\/([^\/?#]+)/.exec(String(url || ""));
+                return match ? match[1] : null;
             }
         },
+
         enableTagsTranslate: false
     };
 }

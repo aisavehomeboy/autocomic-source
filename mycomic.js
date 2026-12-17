@@ -1,6 +1,6 @@
 /** @type {import('./_venera_.js')} */
 
-const BASE_URL = "https://mycomic.com/cn";
+const SITE_ORIGIN = "https://mycomic.com";
 const CDN_URL = "https://biccam.com";
 const REFERER = "https://mycomic.com/";
 
@@ -92,13 +92,45 @@ function escapeRegex(s) {
  * @returns {Comic[]}
  */
 function parseComicList(doc) {
-    const links = doc.querySelectorAll("a[href*='/cn/comics/']");
     const comics = [];
     const seen = new Set();
 
+    // Primary: keiyoushi selector `div.grid > div.group` (supports both /comics/ and /cn/comics/)
+    const groups = doc.querySelectorAll("div.grid > div.group");
+    for (const el of groups) {
+        const a = el.querySelector("a");
+        if (!a) continue;
+        const href = a.attributes["href"] || "";
+        const match = /\/(?:cn\/)?comics\/(\d+)/.exec(href);
+        if (!match) continue;
+        const id = match[1];
+        if (seen.has(id)) continue;
+
+        const img = el.querySelector("img");
+        if (!img) continue;
+        const cover = img.attributes["data-src"] || img.attributes["src"] || "";
+        const title = (img.attributes["alt"] || "").trim() || id;
+        const chapterDiv = el.querySelector("div.truncate");
+        const description = chapterDiv ? chapterDiv.text.trim() : "";
+
+        seen.add(id);
+        comics.push(
+            new Comic({
+                id: id,
+                title: title,
+                cover: cover,
+                description: description,
+            })
+        );
+    }
+
+    if (comics.length > 0) return comics;
+
+    // Fallback: anchor scan
+    const links = doc.querySelectorAll("a[href*='/comics/']");
     links.forEach((a) => {
         const href = a.attributes["href"] || "";
-        const match = /\/cn\/comics\/(\d+)/.exec(href);
+        const match = /\/(?:cn\/)?comics\/(\d+)/.exec(href);
         if (!match) return;
         const id = match[1];
         if (seen.has(id)) return;
@@ -106,14 +138,11 @@ function parseComicList(doc) {
         const img = a.querySelector("img");
         if (!img) return;
 
-        // Cover: prefer data-src (lazy-loaded), fallback to src
         let cover = img.attributes["data-src"] || img.attributes["src"] || "";
-        if (!cover || cover.indexOf("biccam.com/comics/") === -1) return;
+        if (!cover) return;
 
-        // Title from alt attribute
         const title = (img.attributes["alt"] || "").trim() || id;
 
-        // Latest chapter info
         let description = "";
         const chapterDiv = a.querySelector("div.truncate");
         if (chapterDiv) {
@@ -127,12 +156,36 @@ function parseComicList(doc) {
                 title: title,
                 cover: cover,
                 description: description,
-                language: "zh-Hans",
             })
         );
     });
 
     return comics;
+}
+
+function parseRankComics(doc) {
+    const tableLinks = doc.querySelectorAll("table > tbody > tr > td:nth-child(2) a");
+    if (tableLinks.length > 0) {
+        const comics = [];
+        const seen = new Set();
+        for (const a of tableLinks) {
+            const href = a.attributes["href"] || "";
+            const match = /\/(?:cn\/)?comics\/(\d+)/.exec(href);
+            if (!match) continue;
+            const id = match[1];
+            if (seen.has(id)) continue;
+            seen.add(id);
+            comics.push(
+                new Comic({
+                    id: id,
+                    title: a.text.trim() || id,
+                    cover: `${CDN_URL}/comics/${id}.jpg`,
+                })
+            );
+        }
+        if (comics.length > 0) return comics;
+    }
+    return parseComicList(doc);
 }
 
 /**
@@ -151,16 +204,7 @@ function parseMaxPage(html) {
     return max;
 }
 
-/**
- * Build a comics listing URL with optional filters
- * @param {number} page
- * @param {string} sort - sort param (e.g. "-update", "-views", "-id")
- * @param {string} q - search keyword
- * @param {string} filterType - "tag" | "country" | "audience" | "year" | "end"
- * @param {string} filterValue - filter value
- * @returns {string}
- */
-function buildComicsUrl(page, sort, q, filterType, filterValue) {
+function buildComicsUrl(baseUrl, page, sort, q, filterType, filterValue) {
     const params = [];
     if (q) params.push("q=" + encodeURIComponent(q));
     if (sort) params.push("sort=" + sort);
@@ -169,7 +213,7 @@ function buildComicsUrl(page, sort, q, filterType, filterValue) {
     }
     if (page && page > 1) params.push("page=" + page);
     const query = params.join("&");
-    return BASE_URL + "/comics" + (query ? "?" + query : "");
+    return baseUrl + "/comics" + (query ? "?" + query : "");
 }
 
 class MyComic extends ComicSource {
@@ -177,11 +221,17 @@ class MyComic extends ComicSource {
 
     key = "mycomic";
 
-    version = "1.1.0";
+    version = "1.1.1";
 
     minAppVersion = "1.4.6";
 
     url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/mycomic.js";
+
+    get requestBaseUrl() {
+        const lang = this.loadSetting("language");
+        if (lang === "hant") return SITE_ORIGIN;
+        return `${SITE_ORIGIN}/cn`;
+    }
 
     init() {
         // Check if cf_clearance cookie exists; if not, the user may need to "login"
@@ -270,13 +320,17 @@ class MyComic extends ComicSource {
             type: "multiPageComicList",
             load: async (page) => {
                 if (!page) page = 1;
-                const url = buildComicsUrl(page, "-id");
+                const url = buildComicsUrl(this.requestBaseUrl, page, "-id");
                 const resp = await fetchWithCFCheck(url);
                 if (resp.status !== 200) throw "HTTP " + resp.status;
                 const doc = new HtmlDocument(resp.body);
-                const comics = parseComicList(doc);
-                const maxPage = parseMaxPage(resp.body);
-                return { comics, maxPage };
+                try {
+                    const comics = parseComicList(doc);
+                    const maxPage = parseMaxPage(resp.body);
+                    return { comics, maxPage };
+                } finally {
+                    doc.dispose();
+                }
             },
         },
         {
@@ -284,13 +338,17 @@ class MyComic extends ComicSource {
             type: "multiPageComicList",
             load: async (page) => {
                 if (!page) page = 1;
-                const url = buildComicsUrl(page, "-update");
+                const url = buildComicsUrl(this.requestBaseUrl, page, "-update");
                 const resp = await fetchWithCFCheck(url);
                 if (resp.status !== 200) throw "HTTP " + resp.status;
                 const doc = new HtmlDocument(resp.body);
-                const comics = parseComicList(doc);
-                const maxPage = parseMaxPage(resp.body);
-                return { comics, maxPage };
+                try {
+                    const comics = parseComicList(doc);
+                    const maxPage = parseMaxPage(resp.body);
+                    return { comics, maxPage };
+                } finally {
+                    doc.dispose();
+                }
             },
         },
         {
@@ -298,13 +356,17 @@ class MyComic extends ComicSource {
             type: "multiPageComicList",
             load: async (page) => {
                 if (!page) page = 1;
-                const url = buildComicsUrl(page, "-views");
+                const url = buildComicsUrl(this.requestBaseUrl, page, "-views");
                 const resp = await fetchWithCFCheck(url);
                 if (resp.status !== 200) throw "HTTP " + resp.status;
                 const doc = new HtmlDocument(resp.body);
-                const comics = parseComicList(doc);
-                const maxPage = parseMaxPage(resp.body);
-                return { comics, maxPage };
+                try {
+                    const comics = parseComicList(doc);
+                    const maxPage = parseMaxPage(resp.body);
+                    return { comics, maxPage };
+                } finally {
+                    doc.dispose();
+                }
             },
         },
     ];
@@ -413,15 +475,18 @@ class MyComic extends ComicSource {
                 sort = options[0];
             }
 
-            const url = buildComicsUrl(page, sort, null, filterType, filterValue);
+            const url = buildComicsUrl(this.requestBaseUrl, page, sort, null, filterType, filterValue);
             const resp = await fetchWithCFCheck(url);
             if (resp.status !== 200) throw "HTTP " + resp.status;
 
             const doc = new HtmlDocument(resp.body);
-            const comics = parseComicList(doc);
-            const maxPage = parseMaxPage(resp.body);
-
-            return { comics, maxPage };
+            try {
+                const comics = parseComicList(doc);
+                const maxPage = parseMaxPage(resp.body);
+                return { comics, maxPage };
+            } finally {
+                doc.dispose();
+            }
         },
 
         optionList: [
@@ -436,26 +501,32 @@ class MyComic extends ComicSource {
 
         ranking: {
             options: [
-                "-views-历史排行",
+                "-日排行",
                 "-week-週排行",
                 "-month-月排行",
+                "-views-历史排行",
             ],
             load: async (option, page) => {
                 if (!page) page = 1;
-                const sort = option || "-views";
+                const sort = option || "";
+                const params = [];
+                if (sort) params.push("sort=" + sort);
+                if (page > 1) params.push("page=" + page);
                 const url =
-                    BASE_URL +
-                    "/rank?sort=" +
-                    sort +
-                    (page > 1 ? "&page=" + page : "");
+                    this.requestBaseUrl +
+                    "/rank" +
+                    (params.length ? "?" + params.join("&") : "");
                 const resp = await fetchWithCFCheck(url);
                 if (resp.status !== 200) throw "HTTP " + resp.status;
 
                 const doc = new HtmlDocument(resp.body);
-                const comics = parseComicList(doc);
-                const maxPage = parseMaxPage(resp.body);
-
-                return { comics, maxPage };
+                try {
+                    const comics = parseRankComics(doc);
+                    const maxPage = doc.querySelector("table > tbody > tr") ? 1 : parseMaxPage(resp.body);
+                    return { comics, maxPage };
+                } finally {
+                    doc.dispose();
+                }
             },
         },
     };
@@ -473,15 +544,18 @@ class MyComic extends ComicSource {
                 sort = options[0];
             }
 
-            const url = buildComicsUrl(page, sort, kw);
+            const url = buildComicsUrl(this.requestBaseUrl, page, sort, kw);
             const resp = await fetchWithCFCheck(url);
             if (resp.status !== 200) throw "HTTP " + resp.status;
 
             const doc = new HtmlDocument(resp.body);
-            const comics = parseComicList(doc);
-            const maxPage = parseMaxPage(resp.body);
-
-            return { comics, maxPage };
+            try {
+                const comics = parseComicList(doc);
+                const maxPage = parseMaxPage(resp.body);
+                return { comics, maxPage };
+            } finally {
+                doc.dispose();
+            }
         },
 
         optionList: [
@@ -504,148 +578,181 @@ class MyComic extends ComicSource {
 
     comic = {
         loadInfo: async (id) => {
-            const url = BASE_URL + "/comics/" + id;
+            const url = this.requestBaseUrl + "/comics/" + id;
             const resp = await fetchWithCFCheck(url);
             if (resp.status !== 200) throw "HTTP " + resp.status;
 
             const html = resp.body;
             const doc = new HtmlDocument(html);
+            try {
+                const detailCard = doc.querySelector("div[data-flux-card]");
+                let title = detailCard?.querySelector("div[data-flux-heading]")?.text?.trim()
+                    || getMetaContent(html, "og:title")
+                    || id;
+                title = title.replace(/\s*-\s*MYCOMIC.*$/, "").trim();
 
-            // Parse meta tags
-            let title = getMetaContent(html, "og:title") || id;
-            title = title.replace(/\s*-\s*MYCOMIC.*$/, "").trim();
+                const description = detailCard?.querySelector("div[x-show='show']")?.text?.trim()
+                    || getMetaContent(html, "description")
+                    || "";
 
-            const description = getMetaContent(html, "description") || "";
-            const author = getMetaContent(html, "author") || "";
-            const cover =
-                getMetaContent(html, "og:image") ||
-                CDN_URL + "/comics/" + id + ".jpg";
-            const keywords = getMetaContent(html, "keywords") || "";
+                const author = detailCard?.querySelector("div[data-flux-badge] + div :first-child a")?.text?.trim()
+                    || getMetaContent(html, "author")
+                    || "";
 
-            // Parse tags from filter links on the page
-            const tags = new Map();
-            const tagLinks = doc.querySelectorAll(
-                "a[href*='filter%5Btag%5D']"
-            );
-            const tagNames = [];
-            tagLinks.forEach((a) => {
-                const text = a.text.trim();
-                if (text) tagNames.push(text);
-            });
-            if (tagNames.length) tags.set("类型", tagNames);
+                const cardImg = detailCard?.querySelector("img.object-cover");
+                const cover = (cardImg && (cardImg.attributes["data-src"] || cardImg.attributes["src"]))
+                    || getMetaContent(html, "og:image")
+                    || (CDN_URL + "/comics/" + id + ".jpg");
 
-            // Parse additional info from keywords
-            const keywordList = keywords
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean);
-            if (author) tags.set("作者", [author]);
+                const statusText = detailCard?.querySelector("div[data-flux-badge]")?.text?.trim() || "";
+                const updateTime = doc.querySelector("time[datetime]")?.text?.trim() || "";
+                const keywords = getMetaContent(html, "keywords") || "";
 
-            // Try to extract country and audience from keywords
-            const countryMap = {
-                日本: "日本",
-                内地: "内地",
-                韩国: "韩国",
-                欧美: "欧美",
-                港台: "港台",
-                其他: "其他",
-            };
-            const audienceMap = {
-                少年: "少年",
-                少女: "少女",
-                青年: "青年",
-                儿童: "儿童",
-                通用: "通用",
-            };
-            const countries = [];
-            const audiences = [];
-            keywordList.forEach((kw) => {
-                if (countryMap[kw]) countries.push(kw);
-                if (audienceMap[kw]) audiences.push(kw);
-            });
-            if (countries.length) tags.set("地区", countries);
-            if (audiences.length) tags.set("受众", audiences);
+                const tags = new Map();
+                const tagNames = [];
+                const cardGenres = detailCard ? detailCard.querySelectorAll("div[data-flux-badge] + div a") : [];
+                const tagLinks = cardGenres.length > 0
+                    ? cardGenres
+                    : doc.querySelectorAll("a[href*='filter%5Btag%5D']");
+                tagLinks.forEach((a) => {
+                    const text = a.text.trim();
+                    if (text && text !== author && !tagNames.includes(text)) {
+                        tagNames.push(text);
+                    }
+                });
+                if (tagNames.length) tags.set("类型", tagNames);
+                if (statusText) tags.set("状态", [statusText]);
+                if (author) tags.set("作者", [author]);
 
-            // Parse chapter list from Alpine.js x-data
-            // The x-data attribute contains: chapters: [{"id":96338,"title":"第16回"}, ...]
-            const chapters = new Map();
-            const chapterMatch = /chapters:\s*(\[[\s\S]*?\])/.exec(html);
-            if (chapterMatch) {
-                try {
-                    const chapterList = JSON.parse(chapterMatch[1]);
-                    chapterList.forEach((ch) => {
-                        chapters.set(String(ch.id), ch.title);
-                    });
-                } catch (e) {
-                    // Fallback: try to find chapter links in the page
-                    const chapterLinks = doc.querySelectorAll(
-                        "a[href*='/cn/chapters/']"
-                    );
-                    chapterLinks.forEach((a) => {
-                        const href = a.attributes["href"] || "";
-                        const m = /\/cn\/chapters\/(\d+)/.exec(href);
-                        if (m) {
-                            const chTitle = a.text.trim();
-                            if (chTitle && !chapters.has(m[1])) {
-                                chapters.set(m[1], chTitle);
-                            }
+                const keywordList = keywords
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                const countryMap = {
+                    日本: "日本", 内地: "内地", 內地: "內地", 韩国: "韩国", 韓國: "韓國",
+                    欧美: "欧美", 歐美: "歐美", 港台: "港台", 港臺: "港台", 其他: "其他",
+                };
+                const audienceMap = {
+                    少年: "少年", 少女: "少女", 青年: "青年", 儿童: "儿童", 兒童: "兒童", 通用: "通用",
+                };
+                const countries = [];
+                const audiences = [];
+                keywordList.forEach((kw) => {
+                    if (countryMap[kw] && !countries.includes(countryMap[kw])) countries.push(countryMap[kw]);
+                    if (audienceMap[kw] && !audiences.includes(audienceMap[kw])) audiences.push(audienceMap[kw]);
+                });
+                if (countries.length) tags.set("地区", countries);
+                if (audiences.length) tags.set("受众", audiences);
+
+                // Parse multi-group chapters from Alpine.js x-data blocks (MyComic.kt)
+                const groupEls = doc.querySelectorAll("div[data-flux-card] + div div[x-data]");
+                const groupMaps = new Map();
+                for (const gEl of groupEls) {
+                    const xData = gEl.attributes["x-data"] || "";
+                    const chMatch = /chapters:\s*(\[\s*\{[\s\S]*?\}\s*\])/.exec(xData);
+                    if (!chMatch) continue;
+                    try {
+                        const list = JSON.parse(chMatch[1]);
+                        if (!Array.isArray(list) || list.length === 0) continue;
+                        const labelEl = gEl.querySelector("div > div");
+                        const groupTitle = (labelEl?.text?.trim()) || `分组${groupMaps.size + 1}`;
+                        const chMap = new Map();
+                        for (const ch of list) {
+                            chMap.set(String(ch.id), ch.title);
                         }
-                    });
+                        groupMaps.set(groupTitle, chMap);
+                    } catch (e) {}
                 }
-            }
 
-            return new ComicDetails({
-                title: title,
-                cover: cover,
-                description: description,
-                tags: tags,
-                chapters: chapters,
-                thumbnails: [cover],
-                url: url,
-                uploader: author || undefined,
-            });
+                let chapters;
+                if (groupMaps.size > 1) {
+                    chapters = groupMaps;
+                } else if (groupMaps.size === 1) {
+                    chapters = groupMaps.values().next().value;
+                } else {
+                    chapters = new Map();
+                    const chapterRegex = /chapters:\s*(\[\s*\{[\s\S]*?\}\s*\])/g;
+                    let m;
+                    while ((m = chapterRegex.exec(html)) !== null) {
+                        try {
+                            const list = JSON.parse(m[1]);
+                            list.forEach((ch) => chapters.set(String(ch.id), ch.title));
+                        } catch (e) {}
+                    }
+                    if (chapters.size === 0) {
+                        const chapterLinks = doc.querySelectorAll("a[href*='/chapters/']");
+                        chapterLinks.forEach((a) => {
+                            const href = a.attributes["href"] || "";
+                            const cm = /\/(?:cn\/)?chapters\/(\d+)/.exec(href);
+                            if (cm) {
+                                const chTitle = a.text.trim();
+                                if (chTitle && !chapters.has(cm[1])) {
+                                    chapters.set(cm[1], chTitle);
+                                }
+                            }
+                        });
+                    }
+                }
+
+                return new ComicDetails({
+                    title: title,
+                    cover: cover,
+                    description: description,
+                    tags: tags,
+                    chapters: chapters,
+                    thumbnails: [cover],
+                    url: url,
+                    updateTime: updateTime || undefined,
+                    uploader: author || undefined,
+                });
+            } finally {
+                doc.dispose();
+            }
         },
 
         loadEp: async (comicId, epId) => {
             if (!epId) {
                 throw "No episode id";
             }
-            const url = BASE_URL + "/chapters/" + epId;
+            const url = this.requestBaseUrl + "/chapters/" + epId;
             const resp = await fetchWithCFCheck(url);
             if (resp.status !== 200) throw "HTTP " + resp.status;
 
             const doc = new HtmlDocument(resp.body);
-            // Chapter images have class "page" and src or data-src from biccam.com/chapters/
-            const imgs = doc.querySelectorAll("img.page");
-            const images = [];
+            try {
+                const images = [];
+                const xRefImgs = doc.querySelectorAll("img[x-ref]");
+                if (xRefImgs.length > 0) {
+                    xRefImgs.forEach((img) => {
+                        const src = img.attributes["data-src"] || img.attributes["src"] || "";
+                        if (src) images.push(src);
+                    });
+                }
 
-            if (imgs.length > 0) {
-                imgs.forEach((img) => {
-                    let src =
-                        img.attributes["data-src"] ||
-                        img.attributes["src"] ||
-                        "";
-                    if (src && src.indexOf("biccam.com/chapters/") !== -1) {
-                        images.push(src);
-                    }
-                });
+                if (images.length === 0) {
+                    const imgs = doc.querySelectorAll("img.page");
+                    imgs.forEach((img) => {
+                        const src = img.attributes["data-src"] || img.attributes["src"] || "";
+                        if (src && src.indexOf("biccam.com/chapters/") !== -1) {
+                            images.push(src);
+                        }
+                    });
+                }
+
+                if (images.length === 0) {
+                    const allImgs = doc.querySelectorAll("img");
+                    allImgs.forEach((img) => {
+                        const src = img.attributes["data-src"] || img.attributes["src"] || "";
+                        if (src && src.indexOf("biccam.com/chapters/") !== -1) {
+                            images.push(src);
+                        }
+                    });
+                }
+
+                return { images: images };
+            } finally {
+                doc.dispose();
             }
-
-            // Fallback: find all imgs with src containing biccam.com/chapters/
-            if (images.length === 0) {
-                const allImgs = doc.querySelectorAll("img");
-                allImgs.forEach((img) => {
-                    let src =
-                        img.attributes["data-src"] ||
-                        img.attributes["src"] ||
-                        "";
-                    if (src && src.indexOf("biccam.com/chapters/") !== -1) {
-                        images.push(src);
-                    }
-                });
-            }
-
-            return { images: images };
         },
 
         onImageLoad: (url, comicId, epId) => {
@@ -696,6 +803,18 @@ class MyComic extends ComicSource {
                 if (!m) return null;
                 return m[1];
             },
+        },
+    };
+
+    settings = {
+        language: {
+            title: "語言偏好",
+            type: "select",
+            options: [
+                { value: "hans", text: "简体中文" },
+                { value: "hant", text: "繁體中文" },
+            ],
+            default: "hans",
         },
     };
 }

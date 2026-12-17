@@ -2,10 +2,12 @@ class Zaimanhua extends ComicSource {
   // 基础信息
   name = "再漫画";
   key = "zaimanhua";
-  version = "1.0.2";
+  version = "1.0.3";
   minAppVersion = "1.0.0";
   url =
     "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/zaimanhua.js";
+
+  pcApiUrl = "https://manhua.zaimanhua.com/api/v1/comic2";
 
   // 初始化请求头
   init() {
@@ -13,6 +15,45 @@ class Zaimanhua extends ComicSource {
       "User-Agent": "Mozilla/5.0 (Linux; Android) Mobile",
       "authorization": `Bearer ${this.loadData("token") || ""}`,
     };
+  }
+
+  getHeaders(platform) {
+    const token = this.loadData("token") || "";
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (Linux; Android) Mobile",
+    };
+    if (token) {
+      headers["authorization"] = `Bearer ${token}`;
+    }
+    if (platform) {
+      headers["Platform"] = platform;
+    }
+    return headers;
+  }
+
+  isTokenExpired(token) {
+    if (!token) return true;
+    try {
+      const parts = token.split(".");
+      if (parts.length !== 3) return true;
+      let b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      b64 += "=".repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(Convert.decodeUtf8(Convert.decodeBase64(b64)));
+      return payload.exp && payload.exp * 1000 < Date.now();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async ensureAuth(force = false) {
+    let token = this.loadData("token");
+    if (!force && token && !this.isTokenExpired(token)) {
+      return;
+    }
+    const accountData = this.loadData("account");
+    if (Array.isArray(accountData) && accountData.length >= 2) {
+      await this.account.login(accountData[0], accountData[1]);
+    }
   }
   // 构建 URL
   buildUrl(path) {
@@ -52,7 +93,7 @@ class Zaimanhua extends ComicSource {
         const res = await Network.post(
           "https://account-api.zaimanhua.com/v1/login/passwd",
           { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" },
-          `username=${username}&passwd=${encryptedPwd}`
+          `username=${encodeURIComponent(username)}&passwd=${encryptedPwd}`
         );
 
         const data = JSON.parse(res.body);
@@ -116,11 +157,13 @@ class Zaimanhua extends ComicSource {
       load: async (page) => {
         const res = await Network.get(
           this.buildUrl(`comic/update/list/0/${page}`),
-          this.headers
+          this.getHeaders()
         );
-        const data = JSON.parse(res.body).data;
+        this.checkResponseStatus(res);
+        const data = JSON.parse(res.body).data || [];
         return {
           comics: data.map((item) => this.parseComic(item)),
+          maxPage: data.length < 20 ? page : null,
         };
       },
     },
@@ -169,15 +212,14 @@ class Zaimanhua extends ComicSource {
     "轻小说": "6316",
     "颜艺": "6437",
     "搞笑": "7568",
-    "仙侠": "23388",
-    "舰娘": "7900",
-    "动画": "13627",
-    "AA": "17192",
-    "福瑞": "18522",
-    "生存": "23323",
-    "日常": "23388",
-    "画集": "30788",
-    "C100": "31137",
+    "仙侠": "7900",
+    "舰娘": "13627",
+    "动画": "17192",
+    "AA": "18522",
+    "福瑞": "23323",
+    "生存": "23388",
+    "日常": "30788",
+    "画集": "31137",
   };
 
   //分类页面
@@ -207,15 +249,15 @@ class Zaimanhua extends ComicSource {
       if (category.includes("排行")) {
         let res = await Network.get(
           this.buildUrl(
-            `comic/rank/list?page=${page}&rank_type=${options}&by_time=${param}`
+            `comic/rank/list?page=${page}&rank_type=${options[0] ?? 0}&by_time=${param}`
           ),
-          this.headers
+          this.getHeaders()
         );
+        this.checkResponseStatus(res);
+        const list = JSON.parse(res.body).data || [];
         return {
-          comics: JSON.parse(res.body).data.map((item) =>
-            this.parseComic(item)
-          ),
-          maxPage: 10,
+          comics: list.map((item) => this.parseComic(item)),
+          maxPage: list.length === 0 ? page : 10,
         };
       } else {
         param = Zaimanhua.categoryParamMap[category] || "0";
@@ -223,12 +265,13 @@ class Zaimanhua extends ComicSource {
           this.buildUrl(
             `comic/filter/list?status=${options[2]}&theme=${param}&zone=${options[3]}&cate=${options[1]}&sortType=${options[0]}&page=${page}&size=20`
           ),
-          this.headers
+          this.getHeaders()
         );
+        this.checkResponseStatus(res);
         const data = JSON.parse(res.body).data;
         return {
-          comics: data.comicList.map((item) => this.parseComic(item)),
-          maxPage: Math.ceil(data.totalNum / 20),
+          comics: (data.comicList || []).map((item) => this.parseComic(item)),
+          maxPage: Math.max(1, Math.ceil((data.totalNum || 0) / 20)),
         };
       }
     },
@@ -269,7 +312,7 @@ class Zaimanhua extends ComicSource {
       },
       {
         options: ["0-人气", "1-吐槽", "2-订阅"],
-        notshowWhen: null,
+        notShowWhen: null,
         showWhen: ["日排行", "周排行", "月排行", "总排行"],
       },
     ],
@@ -278,20 +321,55 @@ class Zaimanhua extends ComicSource {
   //搜索
   search = {
     load: async (keyword, options, page) => {
+      const mode = options && options[0];
+      if (mode === "id" && /^\d+$/.test(keyword.trim())) {
+        const res = await Network.get(
+          this.buildUrl(`comic/detail/${keyword.trim()}?_v=2.2.5`),
+          this.getHeaders()
+        );
+        this.checkResponseStatus(res);
+        const payload = JSON.parse(res.body);
+        if (payload.errno === 0 && payload.data && payload.data.data) {
+          const d = payload.data.data;
+          return {
+            comics: [
+              new Comic({
+                id: String(d.id),
+                title: d.title,
+                subTitle: (d.authors || []).map((a) => a.tag_name).join(", "),
+                cover: d.cover,
+                tags: (d.types || []).map((t) => t.tag_name),
+                description: d.description || "",
+              }),
+            ],
+            maxPage: 1,
+          };
+        }
+        return { comics: [], maxPage: 1 };
+      }
       const res = await Network.get(
         this.buildUrl(
-          `search/index?keyword=${encodeURIComponent(
+          `search/index?source=0&keyword=${encodeURIComponent(
             keyword
           )}&page=${page}&sort=0&size=20`
         ),
-        this.headers
+        this.getHeaders()
       );
-      const data = JSON.parse(res.body).data.list;
+      this.checkResponseStatus(res);
+      const data = JSON.parse(res.body).data;
+      const list = data.list || [];
       return {
-        comics: data.map((item) => this.parseComic(item)),
+        comics: list.map((item) => this.parseComic(item)),
+        maxPage: Math.max(1, Math.ceil((data.total || 0) / 20)),
       };
     },
-    optionList: [],
+    optionList: [
+      {
+        type: "select",
+        options: ["keyword-关键词", "id-漫画ID"],
+        label: "搜索方式",
+      },
+    ],
   };
 
   //收藏
@@ -336,29 +414,51 @@ class Zaimanhua extends ComicSource {
   //漫画详情
   comic = {
     loadInfo: async (id) => {
+      await this.ensureAuth();
       const getFavoriteStatus = async (id) => {
-        let res = await Network.get(
-          this.buildUrl(`comic/sub/checkIsSub?objId=${id}&source=1`),
-          this.headers
-        );
-        this.checkResponseStatus(res);
-        return JSON.parse(res.body).data.isSub;
+        if (!this.loadData("token")) return false;
+        try {
+          let res = await Network.get(
+            this.buildUrl(`comic/sub/checkIsSub?objId=${id}&source=1`),
+            this.getHeaders()
+          );
+          if (res.status !== 200) return false;
+          return JSON.parse(res.body).data.isSub;
+        } catch (e) {
+          return false;
+        }
       };
       let results = await Promise.all([
         Network.get(
-          this.buildUrl(`comic/detail/${id}?channel=android`),
-          this.headers
+          this.buildUrl(`comic/detail/${id}?_v=2.2.5`),
+          this.getHeaders("pc")
         ),
         getFavoriteStatus.bind(this)(id),
       ]);
+      this.checkResponseStatus(results[0]);
       const response = JSON.parse(results[0].body);
       if (response.errno !== 0) throw new Error(response.errmsg || "加载失败");
-      const data = response.data.data;
+      let data = response.data.data;
+
+      if (data.isHideChapter === 1 && data.canRead === true) {
+        const pcRes = await Network.get(
+          `${this.pcApiUrl}/comic/detail?id=${id}`,
+          this.getHeaders("pc")
+        );
+        if (pcRes.status === 200) {
+          const pcJson = JSON.parse(pcRes.body);
+          const pcData = pcJson?.data?.data || pcJson?.data?.comicInfo;
+          if (pcData && (pcData.chapterList || pcData.chapters)) {
+            data = { ...data, ...pcData };
+          }
+        }
+      }
 
       function processChapters(groups) {
         return (groups || []).reduce((result, group) => {
           const groupTitle = group.title || "默认";
           const chapters = (group.data || [])
+            .slice()
             .reverse()
             .map((ch) => [
               String(ch.chapter_id),
@@ -372,30 +472,49 @@ class Zaimanhua extends ComicSource {
         }, new Map());
       }
       // 分类标签
-      const { authors, status, types } = data;
+      const { authors = [], status = [], types = [] } = data;
       const tagMapper = (arr) => arr.map((t) => t.tag_name);
+      const chapterGroups = data.chapters || data.chapterList;
+      const lastUpdate = data.last_updatetime || data.lastUpdateTime || 0;
       return {
         title: data.title,
         cover: data.cover,
         description: data.description,
         tags: {
           "作者": tagMapper(authors),
-          "状态": [...tagMapper(status), data.last_update_chapter_name],
+          "状态": [...tagMapper(status), data.last_update_chapter_name].filter(Boolean),
           "标签": tagMapper(types),
         },
-        updateTime: this.formatTimestamp(data.last_updatetime),
-        chapters: processChapters(data.chapters),
+        updateTime: lastUpdate ? this.formatTimestamp(lastUpdate) : "",
+        chapters: processChapters(chapterGroups),
         isFavorite: results[1],
         subId: id,
       };
     },
     loadEp: async (comicId, epId) => {
-      const res = await Network.get(
-        this.buildUrl(`comic/chapter/${comicId}/${epId}`),
-        this.headers
-      );
-      const data = JSON.parse(res.body).data.data;
-      return { images: data.page_url_hd || data.page_url };
+      await this.ensureAuth();
+      const fetchEp = async () => {
+        const res = await Network.get(
+          this.buildUrl(`comic/chapter/${comicId}/${epId}?_v=2.2.5`),
+          this.getHeaders("h5")
+        );
+        this.checkResponseStatus(res);
+        return JSON.parse(res.body);
+      };
+      let json = await fetchEp();
+      if (json.errno && json.errno !== 0) {
+        throw new Error(json.errmsg || "加载章节失败");
+      }
+      let data = json.data?.data;
+      if (!data || data.canRead === false) {
+        await this.ensureAuth(true);
+        json = await fetchEp();
+        data = json.data?.data;
+        if (!data || data.canRead === false) {
+          throw new Error("用户权限不足，请先登录或提升用户等级");
+        }
+      }
+      return { images: data.page_url_hd || data.page_url || [] };
     },
     
     loadComments: async (comicId, subId, page, replyTo) => {
@@ -502,13 +621,37 @@ class Zaimanhua extends ComicSource {
       let res = await Network.post(
         this.buildUrl(`comment/addLike`),
         {
-          ...this.headers,
+          ...this.getHeaders(),
           "Content-Type": "application/x-www-form-urlencoded;charset=utf-8",
         },
         `commentId=${commentId}&type=4`
       );
       this.checkResponseStatus(res);
       return "ok";
+    },
+    loadChapterComments: async (comicId, epId, page, replyTo) => {
+      if (page > 1 || replyTo) return { comments: [], maxPage: 1 };
+      const res = await Network.get(
+        this.buildUrl(`viewpoint/list?comicId=${comicId}&chapterId=${epId}`),
+        this.getHeaders()
+      );
+      if (res.status !== 200) return { comments: [], maxPage: 1 };
+      const data = JSON.parse(res.body);
+      const list = data?.data?.list || [];
+      return {
+        comments: list.map((item) => new Comment({
+          userName: "吐槽",
+          content: String(item[item.length - 1] || ""),
+          id: String(item[0] || ""),
+        })),
+        maxPage: 1,
+      };
+    },
+    onClickTag: (namespace, tag) => {
+      return {
+        action: "search",
+        keyword: tag,
+      };
     },
   };
 

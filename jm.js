@@ -7,11 +7,11 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.4.0"
+    version = "1.4.1"
 
     minAppVersion = "1.5.0"
 
-    static jmVersion = "2.0.16"
+    static jmVersion = "2.1.12"
 
     static jmPkgName = "com.example.app"
 
@@ -21,13 +21,15 @@ class JM extends ComicSource {
     dailyCheckInInProgress = false
 
     static fallbackServers = [
-        "www.cdntwice.org",
-        "www.cdnsha.org",
-        "www.cdnaspa.cc",
-        "www.cdnntr.cc",
+        "www.cdnhjk.net",
+        "www.cdnutc.cc",
+        "www.cdngwc.net",
+        "www.cdngwc.club",
     ];
 
-    static imageUrl = "https://cdn-msp.jmapinodeudzn.net"
+    static apiDomains = [...JM.fallbackServers];
+
+    static imageUrl = "https://cdn-msp.18comic.vip"
 
     static ua = "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36"
 
@@ -37,7 +39,8 @@ class JM extends ComicSource {
 
     get baseUrl() {
         let index = parseInt(this.loadSetting('apiDomain')) - 1
-        return `https://${JM.apiDomains[index]}`
+        if (isNaN(index) || index < 0 || index >= JM.apiDomains.length) index = 0
+        return `https://${JM.apiDomains[index] || JM.fallbackServers[0]}`
     }
 
     get imageUrl() {
@@ -75,12 +78,13 @@ class JM extends ComicSource {
         if (this.loadSetting("dailyCheckInTask")) {
             this.dailyCheckIn(true)
         }
-        const jmAuthKey = "18comicAPPContent"
+        const jmAuthKey = "185Hcomic3PAPP7R"
         let token = Convert.md5(Convert.encodeUtf8(`${time}${jmAuthKey}`))
+        let jwt = this.loadData("jwttoken")
 
         return {
             ...this.baseHeaders,
-            "Authorization": "Bearer",
+            "Authorization": jwt ? `Bearer ${jwt}` : "Bearer",
             "Sec-Fetch-Storage-Access": "active",
             "token": Convert.hexEncode(token),
             "tokenparam": `${time},${JM.jmVersion}`,
@@ -197,6 +201,27 @@ class JM extends ComicSource {
         }
     }
 
+    unescapeHtml(str) {
+        if (!str || typeof str !== 'string') return str || '';
+        return str
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+            .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => String.fromCharCode(parseInt(n, 16)));
+    }
+
+    filterBlockedComics(comics) {
+        const raw = this.loadSetting('blockGenres') || '';
+        const cleaned = raw.split('//')[0].trim().toLowerCase();
+        if (!cleaned) return comics;
+        const blocked = cleaned.split(/\s+/).filter(Boolean);
+        if (blocked.length === 0) return comics;
+        return comics.filter(c => !(c.tags || []).some(t => blocked.includes(String(t).toLowerCase())));
+    }
+
     /**
      *
      * @param comic {object}
@@ -205,14 +230,14 @@ class JM extends ComicSource {
     parseComic(comic) {
         let id = comic.id.toString()
         let author = comic.author
-        let title = comic.name
+        let title = this.unescapeHtml(comic.name)
         let description = comic.description ?? ""
         let cover = this.getCoverUrl(id)
         let tags =[]
-        if(comic["category"]["title"]) {
+        if(comic["category"]?.["title"]) {
             tags.push(comic["category"]["title"])
         }
-        if(comic["category_sub"]["title"]) {
+        if(comic["category_sub"]?.["title"]) {
             tags.push(comic["category_sub"]["title"])
         }
         return new Comic({
@@ -267,10 +292,18 @@ class JM extends ComicSource {
             }
             throw 'Invalid Status Code: ' + res.status
         }
-        let json = JSON.parse(res.body)
+        let json;
+        try {
+            json = JSON.parse(res.body)
+        } catch (e) {
+            throw '禁漫服务器异常，请稍后重试'
+        }
+        if (json.code && json.code !== 200) {
+            throw json.errorMsg || ('Invalid Code: ' + json.code)
+        }
         let data = json.data
         if(typeof data !== 'string') {
-            throw 'Invalid Data'
+            return JSON.stringify(data)
         }
         return this.convertData(data, `${time}${kJmSecret}`)
     }
@@ -293,10 +326,18 @@ class JM extends ComicSource {
             }
             throw 'Invalid Status Code: ' + res.status
         }
-        let json = JSON.parse(res.body)
+        let json;
+        try {
+            json = JSON.parse(res.body)
+        } catch (e) {
+            throw '禁漫服务器异常，请稍后重试'
+        }
+        if (json.code && json.code !== 200) {
+            throw json.errorMsg || ('Invalid Code: ' + json.code)
+        }
         let data = json.data
         if(typeof data !== 'string') {
-            throw 'Invalid Data'
+            return JSON.stringify(data)
         }
         return this.convertData(data, `${time}${kJmSecret}`)
     }
@@ -359,6 +400,9 @@ class JM extends ComicSource {
             if (json.uid) {
                 this.saveData("uid", json.uid)
             }
+            if (json.jwttoken) {
+                this.saveData("jwttoken", json.jwttoken)
+            }
             return "ok"
         },
 
@@ -366,6 +410,8 @@ class JM extends ComicSource {
          * logout function, clear account related data
          */
         logout: () => {
+            this.deleteData("uid")
+            this.deleteData("jwttoken")
             for (let url of JM.apiDomains) {
                 Network.deleteCookies(url)
             }
@@ -544,11 +590,11 @@ class JM extends ComicSource {
             if (category !== "每週必看") {
                 param ??= category
                 param = encodeURIComponent(param)
-                let res = await this.get(`${this.baseUrl}/categories/filter?o=${options[0]}&c=${param}&page=${page}`)
+                let res = await this.get(`${this.baseUrl}/categories/filter?o=${options[0]}&c=${param}&page=${page}&lang=CN`)
                 let data = JSON.parse(res)
                 let total = data.total
                 let maxPage = Math.ceil(total / 80)
-                let comics = data.content.map((e) => this.parseComic(e))
+                let comics = this.filterBlockedComics(data.content.map((e) => this.parseComic(e)))
                 return {
                     comics: comics,
                     maxPage: maxPage
@@ -639,18 +685,58 @@ class JM extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
-            keyword = keyword.trim()
-            keyword = encodeURIComponent(keyword)
-            keyword = keyword.replace(/%20/g, '+')
-            let url = `${this.baseUrl}/search?search_query=${keyword}&o=${options[0]}`
+            const trimmed = keyword.trim();
+            const idMatch = trimmed.match(/^(?:jm:?|JM:?)?(\d+)$/i);
+            if (idMatch && (trimmed.toUpperCase().startsWith('JM') || /^\d+$/.test(trimmed))) {
+                const albumId = idMatch[1];
+                try {
+                    const albumRes = await this.get(`${this.baseUrl}/album?id=${albumId}&lang=CN`);
+                    const albumData = JSON.parse(albumRes);
+                    if (albumData && !Array.isArray(albumData) && albumData.id) {
+                        return {
+                            comics: [new Comic({
+                                id: String(albumData.series_id && albumData.series_id !== '0' ? albumData.series_id : albumData.id),
+                                title: this.unescapeHtml(albumData.name),
+                                subTitle: (albumData.author || []).join(', '),
+                                cover: this.getCoverUrl(albumData.series_id && albumData.series_id !== '0' ? albumData.series_id : albumData.id),
+                                tags: albumData.tags || [],
+                                description: albumData.description || '',
+                            })],
+                            maxPage: 1,
+                        };
+                    }
+                } catch (e) {
+                }
+            }
+            let encoded = encodeURIComponent(trimmed).replace(/%20/g, '+')
+            let sort = options?.[0] || 'mr'
+            let searchType = options?.[1] || 'site'
+            let url = `${this.baseUrl}/search?search_query=${encoded}&o=${sort}&search_type=${searchType}&lang=CN`
             if(page > 1) {
                 url += `&page=${page}`
             }
             let res = await this.get(url)
             let data = JSON.parse(res)
+            if (data.redirect_aid) {
+                const albumRes = await this.get(`${this.baseUrl}/album?id=${data.redirect_aid}&lang=CN`);
+                const albumData = JSON.parse(albumRes);
+                if (albumData && !Array.isArray(albumData) && albumData.id) {
+                    return {
+                        comics: [new Comic({
+                            id: String(albumData.id),
+                            title: this.unescapeHtml(albumData.name),
+                            subTitle: (albumData.author || []).join(', '),
+                            cover: this.getCoverUrl(albumData.id),
+                            tags: albumData.tags || [],
+                            description: albumData.description || '',
+                        })],
+                        maxPage: 1,
+                    };
+                }
+            }
             let total = data.total
             let maxPage = Math.ceil(total / 80)
-            let comics = data.content.map((e) => this.parseComic(e))
+            let comics = this.filterBlockedComics((data.content || []).map((e) => this.parseComic(e)))
             return {
                 comics: comics,
                 maxPage: maxPage
@@ -673,6 +759,17 @@ class JM extends ComicSource {
                 ],
                 // option label
                 label: "排序",
+            },
+            {
+                type: "select",
+                options: [
+                    "site-站内搜索",
+                    "work-作品",
+                    "author-作者",
+                    "tag-标签",
+                    "character-登场人物",
+                ],
+                label: "搜索范围",
             }
         ],
     }
@@ -767,8 +864,16 @@ class JM extends ComicSource {
             if (id.startsWith('jm')) {
                 id = id.substring(2)
             }
-            let res = await this.get(`${this.baseUrl}/album?id=${id}`);
+            let res = await this.get(`${this.baseUrl}/album?id=${id}&lang=CN`);
             let data = JSON.parse(res)
+            if (Array.isArray(data)) {
+                throw "作品不存在"
+            }
+            if (data.series_id && String(data.series_id) !== "0" && String(data.series_id) !== String(id)) {
+                id = String(data.series_id);
+                res = await this.get(`${this.baseUrl}/album?id=${id}&lang=CN`);
+                data = JSON.parse(res);
+            }
             let author = data.author ?? []
             let works = data.works ?? []
             let actors = data.actors ?? []
@@ -787,9 +892,9 @@ class JM extends ComicSource {
                 chapters.set(id, '第1話')
             }
             let tags = data.tags ?? []
-            let related = data["related_list"].map((e) => new Comic({
+            let related = (data["related_list"] || []).map((e) => new Comic({
                 id: e.id.toString(),
-                title: e.name,
+                title: this.unescapeHtml(e.name),
                 subtitle: e.author ?? "",
                 cover: this.getCoverUrl(e.id),
                 description: e.description ?? ""
@@ -799,7 +904,7 @@ class JM extends ComicSource {
             let updateDate = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 
             return new ComicDetails({
-                title: data.name,
+                title: this.unescapeHtml(data.name),
                 cover: this.getCoverUrl(id),
                 description: data.description,
                 likesCount: Number(data.likes),
@@ -824,9 +929,32 @@ class JM extends ComicSource {
          * @returns {Promise<{images: string[]}>}
          */
         loadEp: async (comicId, epId) => {
-            let res = await this.get(`${this.baseUrl}/chapter?id=${epId}`);
+            const parseImages = (list) => list.map((e) => {
+                if (typeof e === 'string') return this.getImageUrl(epId, e);
+                return e.image || this.getImageUrl(epId, e.name || e.url);
+            });
+            try {
+                let res = await this.get(`${this.baseUrl}/comic_read?id=${epId}&express=&lang=CN`);
+                let data = JSON.parse(res);
+                if (data && !Array.isArray(data) && Array.isArray(data.images) && data.images.length > 0) {
+                    return { images: parseImages(data.images) };
+                }
+                if (data && !Array.isArray(data) && Array.isArray(data.images) && data.images.length === 0) {
+                    for (const host of JM.fallbackServers) {
+                        if (`https://${host}` === this.baseUrl) continue;
+                        try {
+                            let fbRes = await this.get(`https://${host}/comic_read?id=${epId}&express=&lang=CN`);
+                            let fbData = JSON.parse(fbRes);
+                            if (fbData && !Array.isArray(fbData) && Array.isArray(fbData.images) && fbData.images.length > 0) {
+                                return { images: parseImages(fbData.images) };
+                            }
+                        } catch (e) {}
+                    }
+                }
+            } catch (e) {}
+            let res = await this.get(`${this.baseUrl}/chapter?id=${epId}&lang=CN`);
             let data = JSON.parse(res)
-            let images = data.images.map((e) => this.getImageUrl(epId, e))
+            let images = (data.images || []).map((e) => typeof e === 'string' ? this.getImageUrl(epId, e) : (e.image || ''))
             return {
                 images: images
             }
@@ -840,21 +968,19 @@ class JM extends ComicSource {
          */
         onImageLoad: (url, comicId, epId) => {
             const scrambleId = 220980
-            let pictureName = "";
-            for (let i = url.length - 1; i >= 0; i--) {
-                if (url[i] === '/') {
-                    pictureName = url.substring(i + 1, url.length - 5);
-                    break;
-                }
-            }
-            epId = Number(epId);
+            const urlNoQuery = url.split('?')[0];
+            const pathParts = urlNoQuery.split('/');
+            const fileName = pathParts[pathParts.length - 1] || '';
+            const pictureName = fileName.split('.')[0];
+            const urlAid = Number(pathParts[pathParts.length - 2]);
+            const aid = !isNaN(urlAid) && urlAid > 0 ? urlAid : Number(epId);
             let num = 0
-            if(epId < scrambleId) {
+            if(aid < scrambleId) {
                 num = 0
-            } else if (epId < 268850) {
+            } else if (aid < 268850) {
                 num = 10
-            } else if (epId > 421926) {
-                let str = epId.toString() + pictureName
+            } else if (aid >= 421926) {
+                let str = aid.toString() + pictureName
                 let bytes = Convert.encodeUtf8(str)
                 let hash = Convert.md5(bytes)
                 let hashStr = Convert.hexEncode(hash)
@@ -862,7 +988,7 @@ class JM extends ComicSource {
                 let remainder = charCode % 8
                 num = remainder * 2 + 2
             } else {
-                let str = epId.toString() + pictureName
+                let str = aid.toString() + pictureName
                 let bytes = Convert.encodeUtf8(str)
                 let hash = Convert.md5(bytes)
                 let hashStr = Convert.hexEncode(hash)
@@ -871,12 +997,14 @@ class JM extends ComicSource {
                 num = remainder * 2 + 2
             }
             if (num <= 1) {
-                return {}
+                return {
+                    headers: this.getImgHeaders()
+                }
             }
             return {
                 headers: this.getImgHeaders(),
                 // gif 图片不需要修改
-                modifyImage: url.endsWith(".gif") ? null : `
+                modifyImage: urlNoQuery.toLowerCase().endsWith(".gif") ? null : `
                     let modifyImage = (image) => {
                         const num = ${num}
                         let blockSize = Math.floor(image.height / num)
@@ -979,6 +1107,13 @@ class JM extends ComicSource {
                 keyword: tag,
             }
         },
+        link: {
+            domains: ["18comic.vip", "18comic.ink", "jmcomic-zzz.one", "jmcomic-zzz.org"],
+            linkToId: (url) => {
+                const match = url.match(/^https?:\/\/[^/]+\/(?:album|photo)\/(\d+)/i);
+                return match ? match[1] : null;
+            }
+        },
     }
 
 
@@ -1065,6 +1200,12 @@ class JM extends ComicSource {
             type: "callback",
             buttonText: "Check-In",
             callback: () => this.dailyCheckIn()
+        },
+        blockGenres: {
+            title: "屏蔽词列表",
+            type: "input",
+            validator: null,
+            default: "// 例如 \"YAOI cos 扶他 毛絨絨 獵奇 韩漫 韓漫\", 关键词之间用空格分离, 大小写不敏感, \"//\"后的字符会被忽略",
         },
     }
 

@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga_multi_accounts"
 
-    version = "1.4.1"
+    version = "1.4.2"
 
     minAppVersion = "1.6.0"
 
@@ -80,7 +80,81 @@ class CopyManga extends ComicSource {
 
     static defaultImageQuality = "1500"
 
-    static defaultApiUrl = 'api.copy2000.online'
+    static defaultApiUrl = 'api.copy4000.com'
+
+    static webMirrors = [
+        "https://www.mangacopy.com",
+        "https://www.copy4000.com",
+        "https://www.copy5000.com",
+        "https://www.copy20.com",
+        "https://www.copymanga.fun",
+    ]
+
+    static desktopUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
+    static stripCoverSize(url) {
+        return url ? url.replace(/\.\d+x\d+\.\w+$/, "") : url;
+    }
+
+    static hexToBytes(hex) {
+        const bytes = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < hex.length; i += 2) {
+            bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+        }
+        return bytes.buffer;
+    }
+
+    static unpadPkcs7(buf) {
+        const bytes = new Uint8Array(buf);
+        if (bytes.length === 0) return bytes;
+        const pad = bytes[bytes.length - 1];
+        if (pad > 0 && pad <= 16 && pad <= bytes.length) {
+            let valid = true;
+            for (let i = bytes.length - pad; i < bytes.length; i++) {
+                if (bytes[i] !== pad) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (valid) {
+                return bytes.slice(0, bytes.length - pad);
+            }
+        }
+        return bytes;
+    }
+
+    async fetchWebChapterImages(comicId, epId) {
+        for (const mirror of CopyManga.webMirrors) {
+            try {
+                const res = await Network.get(`${mirror}/comic/${comicId}/chapter/${epId}`, {
+                    "User-Agent": CopyManga.desktopUserAgent,
+                    "Referer": `${mirror}/comic/${comicId}`,
+                });
+                if (res.status !== 200 || !res.body) continue;
+                const keyMatch = res.body.match(/var\s+cct\s*=\s*'([^']*)'/);
+                const contentKeyMatch = res.body.match(/var\s+contentKey\s*=\s*'([^']*)'/);
+                if (!keyMatch || !contentKeyMatch) continue;
+                const key = keyMatch[1];
+                const contentKey = contentKeyMatch[1];
+                if (!contentKey) return [];
+                const iv = contentKey.slice(0, 16);
+                const cipherHex = contentKey.slice(16);
+                const decrypted = Convert.decryptAesCbc(
+                    CopyManga.hexToBytes(cipherHex),
+                    Convert.encodeUtf8(key),
+                    Convert.encodeUtf8(iv)
+                );
+                if (!decrypted) continue;
+                const plain = Convert.decodeUtf8(CopyManga.unpadPkcs7(decrypted).buffer);
+                const list = JSON.parse(plain);
+                return list.map((e) =>
+                    e.url.replace(/([./])c\d+x\.[a-zA-Z]+$/, `$1c${this.imageQuality}x.webp`)
+                );
+            } catch (e) {
+            }
+        }
+        return null;
+    }
 
     static searchApi = "/api/kb/web/searchb/comics"
 
@@ -157,7 +231,11 @@ class CopyManga extends ComicSource {
     }
 
     get apiUrl() {
-        return `https://${this.loadSetting('base_url')}`
+        let configured = this.loadSetting('base_url');
+        if (!configured || configured === 'api.copy2000.online') {
+            return `https://${this._discoveredApiUrl || CopyManga.defaultApiUrl}`;
+        }
+        return `https://${configured}`;
     }
 
     get copyRegion() {
@@ -421,7 +499,7 @@ class CopyManga extends ComicSource {
 
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil((data["results"]["total"] || 0) / 30))
             }
         },
         optionList: [
@@ -529,7 +607,7 @@ class CopyManga extends ComicSource {
 
             return {
                 comics: data["results"]["list"].map(parseComic),
-                maxPage: (data["results"]["total"] - (data["results"]["total"] % 21)) / 21 + 1
+                maxPage: Math.max(1, Math.ceil((data["results"]["total"] || 0) / 30))
             }
         },
         optionList: [
@@ -868,7 +946,7 @@ class CopyManga extends ComicSource {
                 let fetchSingle = async (id, path) => {
                     let reqId = await this.getReqID();
                     let res = await Network.get(
-                        `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=100&offset=0&in_mainland=true&request_id=${reqId}`,
+                        `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=500&offset=0&in_mainland=true&request_id=${reqId}`,
                         this.headers
                     );
                     if (res.status !== 200) {
@@ -882,11 +960,11 @@ class CopyManga extends ComicSource {
                         eps.set(id, title);
                     });
                     let maxChapter = data.results.total;
-                    if (maxChapter > 100) {
-                        let offset = 100;
+                    if (maxChapter > 500) {
+                        let offset = 500;
                         while (offset < maxChapter) {
                             res = await Network.get(
-                                `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=100&offset=${offset}`,
+                                `${this.apiUrl}/api/v3/comic/${id}/group/${path}/chapters?limit=500&offset=${offset}`,
                                 this.headers
                             );
                             if (res.status !== 200) {
@@ -898,7 +976,7 @@ class CopyManga extends ComicSource {
                                 let id = e.uuid;
                                 eps.set(id, title)
                             });
-                            offset += 100;
+                            offset += 500;
                         }
                     }
                     return eps;
@@ -947,14 +1025,14 @@ class CopyManga extends ComicSource {
             ])
 
             if (results[0].status !== 200) {
-                throw `Invalid status code: ${res.status}`;
+                throw `Invalid status code: ${results[0].status}`;
             }
 
             let data = JSON.parse(results[0].body).results;
             let comicData = data.comic;
 
             let title = comicData.name;
-            let cover = comicData.cover;
+            let cover = CopyManga.stripCoverSize(comicData.cover);
             let authors = comicData.author.map(e => e.name);
             // author_path_word_dict长度限制为最大100
             if (Object.keys(this.author_path_word_dict).length > 100) {
@@ -962,9 +1040,21 @@ class CopyManga extends ComicSource {
             }
             // 储存author对应的path_word
             comicData.author.forEach(e => (this.author_path_word_dict[e.name] = e.path_word));
-            let tags = comicData.theme.map(e => e?.name).filter(name => name !== undefined && name !== null);
+            let tags = [
+                ...(comicData.theme || []),
+                ...(comicData.females || []),
+                ...(comicData.males || []),
+            ].map(e => e?.name).filter(name => name !== undefined && name !== null);
             let updateTime = comicData.datetime_updated ? comicData.datetime_updated : "";
-            let description = comicData.brief;
+            let descParts = [];
+            let infoMeta = [comicData.region?.display, comicData.restrict?.display].filter(Boolean).join(" · ");
+            if (infoMeta) descParts.push(infoMeta);
+            if (comicData.brief) descParts.push(comicData.brief);
+            if (comicData.alias) {
+                let aliases = comicData.alias.split(",").map(s => s.trim()).filter(s => s && s !== title);
+                if (aliases.length > 0) descParts.push(`別名: ${aliases.join(" / ")}`);
+            }
+            let description = descParts.join("\n\n");
             let chapters = await getChapters(id, data.groups);
             let status = comicData.status.display;
 
@@ -1045,15 +1135,26 @@ class CopyManga extends ComicSource {
                         images[orders[i]] = hdImagesUrls[i];
                     }
 
-                    return {
-                        images: images,
-                    };
+                    if (images.length > 0) {
+                        return {
+                            images: images,
+                        };
+                    }
+                    throw "Empty chapter images";
                 } catch (error) {
                     if (error !== "Retry") {
+                        const webImages = await this.fetchWebChapterImages(comicId, epId);
+                        if (webImages && webImages.length > 0) {
+                            return { images: webImages };
+                        }
                         throw error;
                     }
                     attempt++;
                     if (attempt >= maxAttempts) {
+                        const webImages = await this.fetchWebChapterImages(comicId, epId);
+                        if (webImages && webImages.length > 0) {
+                            return { images: webImages };
+                        }
                         throw error;
                     }
                 }
@@ -1198,6 +1299,26 @@ class CopyManga extends ComicSource {
                 }
             }
             throw "未支持此类Tag检索"
+        },
+        link: {
+            domains: [
+                "mangacopy.com", "www.mangacopy.com",
+                "copy4000.com", "www.copy4000.com",
+                "copy5000.com", "www.copy5000.com",
+                "copy20.com", "www.copy20.com",
+                "copymanga.fun", "www.copymanga.fun",
+            ],
+            linkToId: (url) => {
+                const match = url.match(/^https?:\/\/[^/]+\/([^?#]+)/i);
+                if (!match) return null;
+                const segments = match[1].split('/').filter(Boolean);
+                if (segments[0] === 'comic' && segments[1]) return segments[1];
+                if (segments[0] === 'h5') {
+                    if (segments[1] === 'details' && segments[3]) return segments[3];
+                    if (segments[1] === 'comicContent' && segments[2]) return segments[2];
+                }
+                return null;
+            }
         }
     }
 
@@ -1386,24 +1507,34 @@ class CopyManga extends ComicSource {
     }
 
     async refreshSearchApi() {
-        let url = "https://www.copy20.com/search"
-        let res = await fetch(url)
-        let searchApi = ""
-        if (res.status === 200) {
-            let text = await res.text()
-            let match = text.match(/const countApi = "([^"]+)"/)
-            if (match && match[1]) {
-                CopyManga.searchApi = match[1]
+        for (const mirror of ["https://www.mangacopy.com", "https://www.copy20.com"]) {
+            try {
+                let res = await fetch(`${mirror}/search`);
+                if (res.status === 200) {
+                    let text = await res.text();
+                    let match = text.match(/const countApi = "([^"]+)"/);
+                    if (match && match[1]) {
+                        CopyManga.searchApi = match[1];
+                        return;
+                    }
+                }
+            } catch (e) {
             }
         }
     }
 
     async refreshAppApi() {
         const url = "https://api.copy-manga.com/api/v3/system/network2?platform=3"
-        const res = await fetch(url, { headers: this.headers });
-        if (res.status === 200) {
-            let data = await res.json();
-            this.settings.base_url = data.results.api[0][0];
+        try {
+            const res = await fetch(url, { headers: this.headers });
+            if (res.status === 200) {
+                let data = await res.json();
+                const discovered = data?.results?.api?.[0]?.[0];
+                if (discovered) {
+                    this._discoveredApiUrl = discovered;
+                }
+            }
+        } catch (e) {
         }
     }
 }
