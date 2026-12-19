@@ -4,7 +4,7 @@ class ManwaManhua extends ComicSource {
 
     key = "manwamanhua"
 
-    version = "1.0.0"
+    version = "1.0.1"
 
     minAppVersion = "1.6.0"
 
@@ -431,6 +431,31 @@ class ManwaManhua extends ComicSource {
         enableTagsSuggestions: false,
     }
 
+    buildImageRequest(url) {
+        const pathMatch = String(url).match(/^https?:\/\/[^/]+([^?#]*)/i);
+        const pathStr = pathMatch ? pathMatch[1] : String(url);
+        if (pathStr.startsWith("/en_images/")) {
+            return {
+                headers: this.headers,
+                onResponse: (buffer) => {
+                    const bytes = new Uint8Array(buffer);
+                    if (bytes.length <= 16) {
+                        throw "加密图片数据长度不足";
+                    }
+                    const iv = bytes.slice(0, 16).buffer;
+                    const ciphertext = bytes.slice(16).buffer;
+                    const key = Convert.encodeUtf8(ManwaManhua.IMAGE_KEY);
+                    const decrypted = Convert.decryptAesCbc(ciphertext, key, iv);
+                    if (!decrypted) {
+                        throw "漫蛙漫画图片 AES-CBC 解密失败";
+                    }
+                    return this.stripPkcs7Padding(decrypted);
+                },
+            };
+        }
+        return { headers: this.headers };
+    }
+
     comic = {
         loadInfo: async (id) => {
             const [detailRes, chapRes, recRes] = await Promise.all([
@@ -538,32 +563,11 @@ class ManwaManhua extends ComicSource {
         },
 
         onImageLoad: (url, comicId, epId) => {
-            const pathMatch = String(url).match(/^https?:\/\/[^/]+([^?#]*)/i);
-            const pathStr = pathMatch ? pathMatch[1] : String(url);
-            if (pathStr.startsWith("/en_images/")) {
-                return {
-                    headers: this.headers,
-                    onResponse: (buffer) => {
-                        const bytes = new Uint8Array(buffer);
-                        if (bytes.length <= 16) {
-                            throw "加密图片数据长度不足";
-                        }
-                        const iv = bytes.slice(0, 16).buffer;
-                        const ciphertext = bytes.slice(16).buffer;
-                        const key = Convert.encodeUtf8(ManwaManhua.IMAGE_KEY);
-                        const decrypted = Convert.decryptAesCbc(ciphertext, key, iv);
-                        if (!decrypted) {
-                            throw "漫蛙漫画图片 AES-CBC 解密失败";
-                        }
-                        return this.stripPkcs7Padding(decrypted);
-                    },
-                };
-            }
-            return { headers: this.headers };
+            return this.buildImageRequest(url);
         },
 
         onThumbnailLoad: (url) => {
-            return { headers: this.headers };
+            return this.buildImageRequest(url);
         },
 
         link: {

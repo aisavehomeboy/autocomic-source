@@ -3,210 +3,566 @@
         "name": "拷贝漫画",
         "fileName": "copy_manga.js",
         "key": "copy_manga",
-        "version": "1.4.4"
+        "version": "1.4.4",
+        "platformSupport": {
+            "web": "limited",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "反爬拦截"
+        ]
     },
     {
         "name": "拷贝漫画(多账号)",
         "fileName": "copy_manga_multi_accounts.js",
         "key": "copy_manga_multi_accounts",
-        "version": "1.4.2"
+        "version": "1.4.2",
+        "platformSupport": {
+            "web": "limited",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "反爬拦截"
+        ]
     },
     {
         "name": "Komiic",
         "fileName": "komiic.js",
         "key": "Komiic",
-        "version": "1.0.4"
+        "version": "1.0.4",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "包子漫画",
         "fileName": "baozi.js",
         "key": "baozi",
-        "version": "1.1.9"
+        "version": "1.1.9",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Picacg",
         "fileName": "picacg.js",
         "key": "picacg",
-        "version": "1.0.7"
+        "version": "1.0.7",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "nhentai",
         "fileName": "nhentai.js",
         "key": "nhentai",
-        "version": "1.1.0"
+        "version": "1.1.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "紳士漫畫",
         "fileName": "wnacg.js",
         "key": "wnacg",
         "version": "1.1.0",
-        "description": "紳士漫畫漫畫源, 不能使用時請嘗試更換URL"
+        "description": "紳士漫畫漫畫源, 不能使用時請嘗試更換URL",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "ehentai",
         "fileName": "ehentai.js",
         "key": "ehentai",
-        "version": "1.1.8"
+        "version": "1.2.1",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "禁漫天堂",
         "fileName": "jm.js",
         "key": "jm",
         "version": "1.4.1",
-        "description": "禁漫天堂漫畫源, 不能使用時請嘗試切換分流"
+        "description": "禁漫天堂漫畫源, 不能使用時請嘗試切換分流",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "MangaDex",
         "fileName": "manga_dex.js",
         "key": "manga_dex",
         "version": "1.2.0",
-        "description": "Forum login and comments are supported."
+        "description": "Forum login and comments are supported.",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "反爬拦截"
+        ]
     },
     {
         "name": "爱看漫",
         "fileName": "ikmmh.js",
         "key": "ikmmh",
-        "version": "1.0.7"
+        "version": "1.0.7",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "地区受限"
+        ]
     },
     {
         "name": "少年ジャンプ＋",
         "fileName": "shonen_jump_plus.js",
         "key": "shonen_jump_plus",
-        "version": "1.1.1"
+        "version": "1.1.1",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "地区受限"
+        ]
     },
     {
         "name": "hitomi.la",
         "fileName": "hitomi.js",
         "key": "hitomi",
-        "version": "1.1.2"
+        "version": "1.1.2",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "comick",
         "fileName": "comick.js",
         "key": "comick",
-        "version": "1.2.0"
+        "version": "1.2.0",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "优酷漫画",
         "fileName": "ykmh.js",
         "key": "ykmh",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "再漫画",
         "fileName": "zaimanhua.js",
         "key": "zaimanhua",
-        "version": "1.0.3"
+        "version": "1.0.3",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫画柜",
         "fileName": "manhuagui.js",
         "key": "ManHuaGui",
-        "version": "1.2.2"
+        "version": "1.2.2",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "漫蛙吧",
         "fileName": "manwaba.js",
         "key": "manwaba",
-        "version": "1.0.2"
+        "version": "1.0.4",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Lanraragi",
         "fileName": "lanraragi.js",
         "key": "lanraragi",
-        "version": "1.1.0"
+        "version": "1.1.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "自建服务"
+        ]
     },
     {
         "name": "Komga",
         "fileName": "komga.js",
         "key": "komga",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "自建服务"
+        ]
     },
     {
         "name": "カドコミ",
         "fileName": "comic_walker.js",
         "key": "comic_walker",
-        "version": "1.0.1"
+        "version": "1.0.2",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "カドコミ API 校验自定义 User-Agent（BookWalkerApp/<version>），Web 浏览器禁止覆盖 User-Agent，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "漫画1234",
         "fileName": "mh1234.js",
         "key": "mh1234",
-        "version": "1.1.0"
+        "version": "1.1.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "CCC追漫台",
         "fileName": "ccc.js",
         "key": "ccc",
-        "version": "1.0.2"
+        "version": "1.0.3",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "站点改版"
+        ]
     },
     {
         "name": "GoDa漫画",
         "fileName": "goda.js",
         "key": "goda",
-        "version": "1.2.2"
+        "version": "1.2.2",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "18漫画",
         "fileName": "mh18.js",
         "key": "mh18",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "CF验证"
+        ]
     },
     {
         "name": "漫小肆",
         "fileName": "mxs.js",
         "key": "mxs",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫画人",
         "fileName": "manhuaren.js",
         "key": "manhuaren",
-        "version": "1.0.1"
+        "version": "1.0.2",
+        "recommendedPlatforms": [
+            "android",
+            "desktop",
+            "cli"
+        ],
+        "webNote": "漫画人图床强校验 Referer（http://www.dm5.com/dm5api/），Web 浏览器无法透传该请求头，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "H-Comic",
         "fileName": "hcomic.js",
         "key": "hcomic",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "jcomic.net",
         "fileName": "jcomic.js",
         "key": "jcomic",
-        "version": "1.0.1"
+        "version": "1.0.2",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "热辣漫画",
         "fileName": "hot_manga.js",
         "key": "hot_manga",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Kavita",
         "fileName": "kavita.js",
         "key": "kavita",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "自建服务"
+        ]
     },
     {
         "name": "嗨皮漫画",
         "fileName": "happy.js",
         "key": "happy",
         "version": "1.0.0",
-        "description": "中国大陆及日韩IP无法访问，遇到403可以尝试切换其他地区网络"
+        "description": "中国大陆及日韩IP无法访问，遇到403可以尝试切换其他地区网络",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "unavailable",
+            "desktop": "unavailable",
+            "cli": "unavailable"
+        },
+        "tags": [
+            "无法访问"
+        ]
     },
     {
         "name": "MYCOMIC",
         "fileName": "mycomic.js",
         "key": "mycomic",
         "version": "1.1.1",
-        "description": "mycomic.com漫画源, 遇到Cloudflare验证请在源设置中登录"
+        "description": "mycomic.com漫画源, 遇到Cloudflare验证请在源设置中登录",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "CF验证"
+        ]
     },
     {
         "name": "ACGN",
         "fileName": "acgn.js",
         "key": "acgn",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "百合会",
@@ -218,19 +574,50 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床跳转与跨站策略触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI。"
+        "webNote": "图床跳转与跨站策略触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "巴卡漫画",
         "fileName": "bakamh.js",
         "key": "bakamh",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "CF验证"
+        ]
     },
     {
         "name": "《崩坏3》IP站",
         "fileName": "bh3.js",
         "key": "bh3",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "哔哩哔哩漫画",
@@ -242,7 +629,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "Web 端无法透传哔哩哔哩漫画接口校验所需的 buvid Cookie（公共代理下触发 code 99 拦截），推荐使用 Android、桌面端或 CLI。"
+        "webNote": "Web 端无法透传哔哩哔哩漫画接口校验所需的 buvid Cookie（公共代理下触发 code 99 拦截），推荐使用 Android、桌面端或 CLI。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "嗶哩漫畫",
@@ -254,31 +652,81 @@
             "desktop",
             "cli"
         ],
-        "webNote": "Web 端无法覆盖桌面浏览器 User-Agent，站点会拦截电脑端阅读，推荐使用 Android、桌面端或 CLI。"
+        "webNote": "Web 端无法覆盖桌面浏览器 User-Agent，站点会拦截电脑端阅读，推荐使用 Android、桌面端或 CLI。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "无法访问"
+        ]
     },
     {
         "name": "香香腐宅",
         "fileName": "boylove.js",
         "key": "boylove",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "布丁漫画",
         "fileName": "budingmanhua.js",
         "key": "budingmanhua",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Cartoon18",
         "fileName": "cartoon18.js",
         "key": "cartoon18",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "無限動漫",
         "fileName": "comicabc.js",
         "key": "comicabc",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "动漫屋",
@@ -290,7 +738,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "漫畫狗",
@@ -302,7 +761,17 @@
             "desktop",
             "cli"
         ],
-        "webNote": "dogemanga.com 对部分出口 IP 及 Web 公共 CORS 中继返回 Cloudflare 403 WAF 拦截（非人机验证码跳转）；推荐使用 Android、桌面端或 CLI 搭配可用网络节点访问，或在设置中配置自定义镜像域名。"
+        "webNote": "dogemanga.com 对部分出口 IP 及 Web 公共 CORS 中继返回 Cloudflare 403 WAF 拦截（非人机验证码跳转）；推荐使用 Android、桌面端或 CLI 搭配可用网络节点访问，或在设置中配置自定义镜像域名。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "CF验证"
+        ]
     },
     {
         "name": "咚漫漫画",
@@ -314,13 +783,34 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "读漫屋",
         "fileName": "dumanwu.js",
         "key": "dumanwu",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "瓜子漫画",
@@ -332,13 +822,33 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床无 CORS 响应且触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床无 CORS 响应且触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "TLS异常"
+        ]
     },
     {
         "name": "花火漫画",
         "fileName": "hanabimanga.js",
         "key": "hanabimanga",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Hanime1.me",
@@ -350,13 +860,34 @@
             "desktop",
             "cli"
         ],
-        "webNote": "hanimeone.me 常对 Web 公共 CORS 中继（如 proxy.corsfix.com）返回 Cloudflare 403 拦截，且浏览器端无法使用内置验证；推荐使用 Android、桌面端或 CLI 客户端直连或通过内置浏览器验证。"
+        "webNote": "hanimeone.me 常对 Web 公共 CORS 中继（如 proxy.corsfix.com）返回 Cloudflare 403 拦截，且浏览器端无法使用内置验证；推荐使用 Android、桌面端或 CLI 客户端直连或通过内置浏览器验证。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "HANMAN18",
         "fileName": "hanman18.js",
         "key": "hanman18",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "绅士会所",
@@ -368,25 +899,66 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床触发浏览器跨站 ORB 拦截或连接重置，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床触发浏览器跨站 ORB 拦截或连接重置，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "Hikarinagi",
         "fileName": "hikarinagi.js",
         "key": "hikarinagi",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "花咔漫畫",
         "fileName": "huakacomic.js",
         "key": "huakacomic",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫小肆韓漫",
         "fileName": "ikanmh.js",
         "key": "ikanmh",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "爱奇艺叭嗒",
@@ -398,7 +970,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床 Tengine CDN 校验防盗链 Referer（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "极速漫画",
@@ -410,7 +993,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "Web 端无法透传 chapterfun.ashx 所需的 Referer 请求头，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "92漫画",
@@ -422,7 +1016,17 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床在浏览器跨站加载易超时或中止，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床在浏览器跨站加载易超时或中止，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "TLS异常"
+        ]
     },
     {
         "name": "90漫画网",
@@ -434,25 +1038,65 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床下发 Cross-Origin-Resource-Policy: same-origin，Web 端无法跨域展示图片，推荐使用 Android、桌面端或 CLI。"
+        "webNote": "图床下发 Cross-Origin-Resource-Policy: same-origin，Web 端无法跨域展示图片，推荐使用 Android、桌面端或 CLI。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "无法访问"
+        ]
     },
     {
         "name": "看漫画",
         "fileName": "kanman.js",
         "key": "kanman",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "快看漫画",
         "fileName": "kuaikanmanhua.js",
         "key": "kuaikanmanhua",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "龙禁漫",
         "fileName": "longjinman.js",
         "key": "longjinman",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫本",
@@ -464,7 +1108,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "站点接口与移动端模板依赖自定义 UA/Referer，Web 公共代理下受限，推荐使用 Android、桌面端或 CLI。"
+        "webNote": "站点接口与移动端模板依赖自定义 UA/Referer，Web 公共代理下受限，推荐使用 Android、桌面端或 CLI。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "Mangabz",
@@ -476,25 +1131,66 @@
             "desktop",
             "cli"
         ],
-        "webNote": "章节接口 chapterimage.ashx 与图床 image.mangabz.com 严格校验 Referer（Web 端无法透传时返回空响应或 403），推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "章节接口 chapterimage.ashx 与图床 image.mangabz.com 严格校验 Referer（Web 端无法透传时返回空响应或 403），推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "漫画manga",
         "fileName": "manhuamanga.js",
         "key": "manhuamanga",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫画社",
         "fileName": "manhuashe.js",
         "key": "manhuashe",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫画屋",
         "fileName": "manhuawu.js",
         "key": "manhuawu",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "漫蛙",
@@ -506,13 +1202,32 @@
             "desktop",
             "cli"
         ],
-        "webNote": "漫蛙全站及镜像在部分网络出口下会被 stgw 网关 302 重定向至 Google，且章节图片需 AES-CBC 解密并校验 Referer；推荐使用 Android、桌面端或 CLI 配合可用网络节点访问。"
+        "webNote": "漫蛙全站及镜像在部分网络出口下会被 stgw 网关 302 重定向至 Google，且章节图片需 AES-CBC 解密并校验 Referer；推荐使用 Android、桌面端或 CLI 配合可用网络节点访问。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "unavailable",
+            "desktop": "unavailable",
+            "cli": "unavailable"
+        },
+        "tags": [
+            "无法访问"
+        ]
     },
     {
         "name": "漫蛙漫画",
         "fileName": "manwamanhua.js",
         "key": "manwamanhua",
-        "version": "1.0.0"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "Manwame",
@@ -524,7 +1239,18 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "漫画160",
@@ -536,7 +1262,17 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床触发浏览器跨站 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "CF验证"
+        ]
     },
     {
         "name": "漫神",
@@ -548,31 +1284,81 @@
             "desktop",
             "cli"
         ],
-        "webNote": "漫神全部镜像仅限特定区域 IP 访问（其余地区返回 403），且站点未开放浏览器 CORS；推荐使用 Android、桌面端或 CLI 搭配可访问地区节点，或在设置中切换可用镜像域名。"
+        "webNote": "漫神全部镜像仅限特定区域 IP 访问（其余地区返回 403），且站点未开放浏览器 CORS；推荐使用 Android、桌面端或 CLI 搭配可访问地区节点，或在设置中切换可用镜像域名。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "地区受限"
+        ]
     },
     {
         "name": "米卡插画",
         "fileName": "mikagogo.js",
         "key": "mikagogo",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "unavailable",
+            "desktop": "unavailable",
+            "cli": "unavailable"
+        },
+        "tags": [
+            "无法访问"
+        ]
     },
     {
         "name": "鸟鸟韩漫",
         "fileName": "nnhanman.js",
         "key": "nnhanman",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "NoyAcg",
         "fileName": "noyacg.js",
         "key": "noyacg",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "Rehanman",
         "fileName": "rehanman.js",
         "key": "rehanman",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "肉漫屋",
@@ -584,13 +1370,34 @@
             "desktop",
             "cli"
         ],
-        "webNote": "章节图床在 Web 公共代理/跨站下不稳定，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "章节图床在 Web 公共代理/跨站下不稳定，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "如漫画",
         "fileName": "rumanhua.js",
         "key": "rumanhua",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "腾讯动漫",
@@ -602,31 +1409,82 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床 manhua.acimg.cn 校验防盗链（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床 manhua.acimg.cn 校验防盗链（Web 端触发 403），推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "泰拉记事社",
         "fileName": "terrahistoricus.js",
         "key": "terrahistoricus",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "TIBIU漫画",
         "fileName": "tibiucomics.js",
         "key": "tibiucomics",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "東立",
         "fileName": "tongli.js",
         "key": "tongli",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "TOPTOON頂通",
         "fileName": "toptoon.js",
         "key": "toptoon",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "Utifa",
@@ -638,25 +1496,66 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图片流接口在 Web 公共中继易超 15 秒超时，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图片流接口在 Web 公共中继易超 15 秒超时，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     },
     {
         "name": "vomic",
         "fileName": "vomic.js",
         "key": "vomic",
-        "version": "1.0.1"
+        "version": "1.0.1",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "受限访问",
+            "需登录"
+        ]
     },
     {
         "name": "我爱漫画",
         "fileName": "woaimanhua.js",
         "key": "woaimanhua",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "嬉皮漫畫",
         "fileName": "xipimanhua.js",
         "key": "xipimanhua",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "available",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "Web已验证"
+        ]
     },
     {
         "name": "秀色女神",
@@ -668,7 +1567,17 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图集图床校验防盗链并触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图集图床校验防盗链并触发浏览器 ORB 拦截，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "TLS异常"
+        ]
     },
     {
         "name": "177漫畫",
@@ -680,12 +1589,33 @@
             "desktop",
             "cli"
         ],
-        "webNote": "图床直连在浏览器下易中断且受防盗链限制，推荐使用 Android、桌面端或 CLI 阅读。"
+        "webNote": "图床直连在浏览器下易中断且受防盗链限制，推荐使用 Android、桌面端或 CLI 阅读。",
+        "platformSupport": {
+            "web": "unavailable",
+            "android": "limited",
+            "desktop": "limited",
+            "cli": "limited"
+        },
+        "tags": [
+            "受限访问",
+            "TLS异常"
+        ]
     },
     {
         "name": "zero搬运网",
         "fileName": "zerobyw.js",
         "key": "zerobyw",
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "platformSupport": {
+            "web": "limited",
+            "android": "available",
+            "desktop": "available",
+            "cli": "available"
+        },
+        "tags": [
+            "确认可访问",
+            "原生已验证",
+            "受限访问"
+        ]
     }
 ]

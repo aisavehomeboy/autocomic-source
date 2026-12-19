@@ -57,6 +57,105 @@ function resolveImageUrl(src) {
   return val;
 }
 
+function extractChipTexts(container, selector) {
+  const buttons = container.querySelectorAll(`${selector} button`);
+  const source = buttons.length ? buttons : container.querySelectorAll(selector);
+  const seen = new Set();
+  const values = [];
+  for (const el of source) {
+    const text = (el.text || "").trim();
+    if (text && !seen.has(text)) {
+      seen.add(text);
+      values.push(text);
+    }
+  }
+  return values;
+}
+
+function extractNextFPages(html) {
+  const images = [];
+  const source = String(html || "");
+  if (!source) return images;
+
+  const pushRe = /self\.__next_f\.push\(\[1,"((?:\\.|[^"\\])*)"\]\)/g;
+  let match;
+  while ((match = pushRe.exec(source)) !== null) {
+    let chunk;
+    try {
+      chunk = JSON.parse(`"${match[1]}"`);
+    } catch {
+      continue;
+    }
+    const pagesKeyIdx = chunk.indexOf('"pages":[');
+    if (pagesKeyIdx === -1) continue;
+
+    const arrStart = pagesKeyIdx + '"pages":'.length;
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    let arrEnd = -1;
+    for (let i = arrStart; i < chunk.length; i++) {
+      const ch = chunk[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\" && inStr) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === "[") depth++;
+      else if (ch === "]") {
+        depth--;
+        if (depth === 0) {
+          arrEnd = i + 1;
+          break;
+        }
+      }
+    }
+    if (arrEnd === -1) continue;
+
+    let pages;
+    try {
+      pages = JSON.parse(chunk.slice(arrStart, arrEnd));
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(pages) || pages.length === 0) continue;
+
+    const sorted = pages.slice().sort((a, b) => {
+      const na = typeof a?.number === "number" ? a.number : 0;
+      const nb = typeof b?.number === "number" ? b.number : 0;
+      return na - nb;
+    });
+    for (const item of sorted) {
+      let rawUrl = "";
+      if (typeof item === "string") {
+        rawUrl = item;
+      } else if (item && typeof item === "object") {
+        const imgObj = item.image;
+        if (typeof imgObj === "string") {
+          rawUrl = imgObj;
+        } else if (imgObj && typeof imgObj === "object") {
+          rawUrl = imgObj.url || imgObj.src || imgObj.fallback || "";
+        }
+        if (!rawUrl) {
+          rawUrl = item.url || item.src || item.fallback || "";
+        }
+      }
+      const resolved = resolveImageUrl(rawUrl);
+      if (resolved) images.push(resolved);
+    }
+    if (images.length > 0) return images;
+  }
+  return images;
+}
+
 function parseComicCard(card) {
   try {
     const link = card.querySelector('a[href^="/eps/"], a[href^="/page/"]');
@@ -70,24 +169,13 @@ function parseComicCard(card) {
       ? resolveImageUrl(img.attributes["data-src"] || img.attributes["src"])
       : "";
 
-    const titleEl = card.querySelector("p.comic-title");
+    const titleEl = card.querySelector("p.comic-title, h2.comic-title, h3.comic-title");
     const rawTitle = titleEl ? titleEl.text.trim() : id;
     const title = trimTitle(rawTitle);
 
-    const authorButtons = card.querySelectorAll('a[href^="/author/"] button');
-    const authors = Array.from(authorButtons).map((b) => b.text.trim()).filter(Boolean);
+    const authors = extractChipTexts(card, 'a[href^="/author/"]');
     const subTitle = authors.join(" ");
-
-    const catButtons = card.querySelectorAll('a[href^="/cat/"] button');
-    let tags = [];
-    if (catButtons.length) {
-      tags = Array.from(catButtons).map((b) => b.text.trim()).filter(Boolean);
-    } else {
-      const catAnchors = card.querySelectorAll('a[href^="/cat/"]');
-      tags = Array.from(catAnchors)
-        .map((a) => a.text.trim())
-        .filter(Boolean);
-    }
+    const tags = extractChipTexts(card, 'a[href^="/cat/"]');
 
     const dateEl = card.querySelector("p.comic-date");
     const description = dateEl ? dateEl.text.trim() : "";
@@ -107,16 +195,19 @@ function parseComicCard(card) {
 }
 
 function parseMaxPage(doc, currentPage = 1) {
-  const pag = doc.querySelector("ul.pagination");
-  if (!pag) return 1;
-  let max = 1;
+  const pag = doc.querySelector("nav.pagination") || doc.querySelector("ul.pagination");
+  if (!pag) return currentPage > 1 ? currentPage : 1;
+  let max = currentPage > 1 ? currentPage : 1;
   for (const a of pag.querySelectorAll("a")) {
-    const t = a.text.trim();
+    const t = (a.text || "").trim();
     const n = parseInt(t, 10);
-    if (!Number.isNaN(n) && n > max) max = n;
+    if (!Number.isNaN(n) && String(n) === t && n > max) max = n;
   }
-  const active = pag.querySelector("li.active");
-  if (active && active.nextElementSibling !== null && max <= currentPage) {
+  const hasNext = Boolean(
+    pag.querySelector('a[rel="next"]') ||
+    pag.querySelector("li.active")?.nextElementSibling
+  );
+  if (hasNext && max <= currentPage) {
     max = currentPage + 1;
   }
   return max;
@@ -124,7 +215,7 @@ function parseMaxPage(doc, currentPage = 1) {
 
 function parseComicList(doc) {
   const cards = doc.querySelectorAll(
-    'div.row.col-lg-4.col-md-6.col-xs-12, div.row.col-md-6.col-xs-12'
+    'article.comic-card, div.row.col-lg-4.col-md-6.col-xs-12, div.row.col-md-6.col-xs-12'
   );
   const result = [];
   for (const card of cards) {
@@ -138,7 +229,7 @@ class JComic extends ComicSource {
   name = "jcomic.net";
   key = "jcomic";
 
-  version = "1.0.1";
+  version = "1.0.2";
   minAppVersion = "1.4.6";
 
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/jcomic.js";
@@ -346,12 +437,16 @@ class JComic extends ComicSource {
 
       const doc = new HtmlDocument(resp.body);
       try {
-        const infoBlock = doc.querySelector("div.row.col-md-6.col-xs-12");
+        const infoBlock =
+          doc.querySelector("section.comic-card.eps-info") ||
+          doc.querySelector("section.eps-info") ||
+          doc.querySelector("div.row.col-md-6.col-xs-12") ||
+          doc.querySelector("main");
         if (!infoBlock) {
           throw new Error("failed to parse comic info");
         }
 
-        const titleEl = infoBlock.querySelector("p.comic-title");
+        const titleEl = infoBlock.querySelector("h1.comic-title, p.comic-title, h1.list-title, h1");
         const rawTitle = titleEl ? titleEl.text.trim() : id;
         const title = trimTitle(rawTitle);
         let totalPages = 1;
@@ -365,28 +460,36 @@ class JComic extends ComicSource {
           ? resolveImageUrl(img.attributes["data-src"] || img.attributes["src"])
           : "";
 
-        const authorButtons = infoBlock.querySelectorAll('a[href^="/author/"] button');
-        const authors = Array.from(authorButtons).map((b) => b.text.trim()).filter(Boolean);
+        const authors = extractChipTexts(infoBlock, 'a[href^="/author/"]');
+        const categories = extractChipTexts(infoBlock, 'a[href^="/cat/"]');
 
-        const catButtons = infoBlock.querySelectorAll('a[href^="/cat/"] button');
-        const categories = Array.from(catButtons).map((b) => b.text.trim()).filter(Boolean);
-
-        const dateEl = infoBlock.querySelector("p.comic-date");
-        const uploadTime = dateEl ? dateEl.text.trim() : "";
+        const dateEls = Array.from(infoBlock.querySelectorAll("p.comic-date"));
+        let uploadTime = "";
+        for (const dEl of dateEls) {
+          const text = (dEl.text || "").trim();
+          if (/\d{4}-\d{2}-\d{2}/.test(text)) {
+            uploadTime = text;
+            break;
+          }
+          if (!uploadTime && text) uploadTime = text;
+        }
 
         const eps = [];
         if (!isPageFallback) {
-          const allPageLinks = doc.querySelectorAll('a[href^="/page/"]');
+          const epSection = doc.querySelector("section.eps-list") || doc;
+          const allPageLinks = epSection.querySelectorAll('a[href^="/page/"]');
+          const seenEps = new Set();
           for (const a of allPageLinks) {
             const href = a.attributes["href"];
             const linkComicId = parseIdFromHref(href);
             if (linkComicId === id) {
               const epId = parseEpIdFromHref(href);
-              if (epId) {
-                let text = a.text.trim();
+              if (epId && !seenEps.has(epId)) {
+                seenEps.add(epId);
+                let text = (a.text || "").trim();
                 if (!text) {
                   const btn = a.querySelector("button");
-                  if (btn) text = btn.text.trim();
+                  if (btn) text = (btn.text || "").trim();
                 }
                 eps.push({
                   id: epId,
@@ -446,9 +549,15 @@ class JComic extends ComicSource {
       const resp = await Network.get(url, JCOMIC_HEADERS);
       if (resp.status !== 200) throw new Error(resp.status);
 
+      const nextImages = extractNextFPages(resp.body);
+      if (nextImages.length > 0) {
+        return { images: nextImages };
+      }
+
       const doc = new HtmlDocument(resp.body);
       try {
-        const imgs = doc.querySelectorAll("img.comic-thumb");
+        const readerImgs = doc.querySelectorAll("div.reader-pages img");
+        const imgs = readerImgs.length ? readerImgs : doc.querySelectorAll("img.comic-thumb");
         const images = [];
         for (const img of imgs) {
           const attrs = img.attributes || {};

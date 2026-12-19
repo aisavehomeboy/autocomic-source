@@ -8,55 +8,140 @@ class ManWaBa extends ComicSource {
   // unique id of the source
   key = "manwaba";
 
-  version = "1.0.3";
+  version = "1.0.4";
 
   minAppVersion = "1.4.0";
 
   // update url
   url = "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/manwaba.js";
 
-  //修改域名不能用问题
-  api = "https://mwuu.cc/api";
+  static SITE_URL = "https://www.manwacs.cc";
+  static IMAGE_SOURCE = "https://tu.mhttu.cc";
+  static IMAGE_KEY = "0B6666A0-BB59-1381-B746-a0E4C9AC";
+  static IMAGE_PAGE_SIZE = 100;
+  static USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-  init() {
-    /**
-     * Sends an HTTP request.
-     * @param {string} url - The URL to send the request to.
-     * @param {string} method - The HTTP method (e.g., GET, POST, PUT, PATCH, DELETE).
-     * @param {Object} params - The query parameters to include in the request.
-     * @param {Object} headers - The headers to include in the request.
-     * @param {string} payload - The payload to include in the request.
-     * @returns {Promise<Object>} The response from the request.
-     */
-    this.fetchJson = async (
-      url,
-      { method = "GET", params, headers, payload }
-    ) => {
-      if (params) {
-        let params_str = Object.keys(params)
-          .map((key) => `${key}=${params[key]}`)
-          .join("&");
-        url += `?${params_str}`;
+  // 原 mwuu.cc 会两次 301 重定向至 www.manwacs.cc，导致 POST /api/cate 变为 GET 失败
+  api = `${ManWaBa.SITE_URL}/api`;
+
+  logger = {
+    error: (msg) => {
+      log("error", this.name, msg);
+    },
+    info: (msg) => {
+      log("info", this.name, msg);
+    },
+    warn: (msg) => {
+      log("warning", this.name, msg);
+    },
+  };
+
+  /**
+   * Sends an HTTP request and parses JSON response.
+   * Defined as a class method so callers work even if init() was skipped.
+   */
+  async fetchJson(
+    url,
+    { method = "GET", params, headers, payload } = {}
+  ) {
+    if (params) {
+      const paramsStr = Object.keys(params)
+        .filter((key) => params[key] !== undefined && params[key] !== null)
+        .map(
+          (key) =>
+            `${encodeURIComponent(key)}=${encodeURIComponent(String(params[key]))}`
+        )
+        .join("&");
+      if (paramsStr) {
+        url += (url.includes("?") ? "&" : "?") + paramsStr;
       }
-      let res = await Network.sendRequest(method, url, headers, payload);
-      if (res.status !== 200) {
-        throw `Invalid status code: ${res.status}, body: ${res.body}`;
-      }
-      let json = JSON.parse(res.body);
-      return json;
+    }
+    const reqHeaders = {
+      "User-Agent": ManWaBa.USER_AGENT,
+      Referer: `${ManWaBa.SITE_URL}/`,
+      ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+      ...(headers || {}),
     };
-    this.logger = {
-      error: (msg) => {
-        log("error", this.name, msg);
-      },
-      info: (msg) => {
-        log("info", this.name, msg);
-      },
-      warn: (msg) => {
-        log("warning", this.name, msg);
-      },
-    };
+    const res = await Network.sendRequest(method, url, reqHeaders, payload);
+    if (res.status !== 200) {
+      throw `Invalid status code: ${res.status}, body: ${res.body}`;
+    }
+    return JSON.parse(res.body);
   }
+
+  _isPlainImageBytes(bytes) {
+    if (bytes.length < 2) return false;
+    return (
+      (bytes[0] === 0xff && bytes[1] === 0xd8) || // JPEG
+      (bytes[0] === 0x89 && bytes[1] === 0x50) || // PNG
+      (bytes[0] === 0x47 && bytes[1] === 0x49) || // GIF
+      (bytes[0] === 0x52 && bytes[1] === 0x49) // WEBP (RIFF)
+    );
+  }
+
+  _stripPkcs7Padding(buf) {
+    const bytes = new Uint8Array(buf);
+    if (bytes.length === 0) return bytes.buffer;
+    const pad = bytes[bytes.length - 1];
+    if (pad >= 1 && pad <= 16 && pad <= bytes.length) {
+      let valid = true;
+      for (let i = bytes.length - pad; i < bytes.length; i++) {
+        if (bytes[i] !== pad) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) {
+        return bytes.slice(0, bytes.length - pad).buffer;
+      }
+    }
+    return bytes.buffer;
+  }
+
+  _decryptEnImage(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (this._isPlainImageBytes(bytes)) {
+      return buffer;
+    }
+    if (bytes.length <= 16) {
+      throw "加密图片数据长度不足";
+    }
+    const iv = bytes.slice(0, 16).buffer;
+    const ciphertext = bytes.slice(16).buffer;
+    const key = Convert.encodeUtf8(ManWaBa.IMAGE_KEY);
+    const decrypted = Convert.decryptAesCbc(ciphertext, key, iv);
+    if (!decrypted) {
+      throw "漫蛙吧图片 AES-256-CBC 解密失败";
+    }
+    return this._stripPkcs7Padding(decrypted);
+  }
+
+  _buildImageConfig(url) {
+    const headers = {
+      "User-Agent": ManWaBa.USER_AGENT,
+      Referer: `${ManWaBa.SITE_URL}/`,
+    };
+    const pathMatch = String(url || "").match(/^https?:\/\/[^/]+([^?#]*)/i);
+    const pathStr = pathMatch ? pathMatch[1] : String(url || "");
+    if (pathStr.includes("/en_images/")) {
+      return {
+        headers,
+        onResponse: (buffer) => this._decryptEnImage(buffer),
+      };
+    }
+    return { headers };
+  }
+
+  _splitTags(raw) {
+    if (!raw || typeof raw !== "string") return [];
+    return raw
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+
+  init() {}
 
   // explore page list
   explore = [
@@ -93,18 +178,19 @@ class ManWaBa extends ComicSource {
           最新更新: data.xuanhuanList,
           热门收藏: data.xiaoyuanList,
         };
-        function parseComic(comic) {
+        const parseComic = (comic) => {
           return new Comic({
             id: comic.id.toString(),
-            title: comic.title,
-            subTitle: comic.author,
-            cover: comic.pic,
-            tags: comic.tags.split(","),
+            title: comic.title || "",
+            subTitle: comic.author || "",
+            cover: comic.pic || "",
+            tags: this._splitTags(comic.tags),
           });
-        }
+        };
         let result = {};
         for (let key in magnaList) {
-          result[key] = magnaList[key].map(parseComic);
+          const list = Array.isArray(magnaList[key]) ? magnaList[key] : [];
+          result[key] = list.map(parseComic);
         }
         return result;
       },
@@ -214,14 +300,16 @@ class ManWaBa extends ComicSource {
         "逆袭": "/cate/counterattack",
         "爆笑": "/cate/hilarious",
         "少年": "/cate/youth",
+        "后宫": "/cate/harem",
         "系统": "/cate/system",
         "BL": "/cate/bl",
         "韩漫": "/cate/manhwa",
         "完整版": "/cate/fullversion",
         "19r": "/cate/19plus",
         "台版": "/cate/taiwanver",
+        "其他": "/cate",
       };
-      let url = this.api + pathMap[param] || "/cate";
+      let url = this.api + (pathMap[param] || "/cate");
       let payload = JSON.stringify({
         page: {
           page: page,
@@ -253,19 +341,24 @@ class ManWaBa extends ComicSource {
       let data = await this.fetchJson(url, {
         method: "POST",
         payload,
-      }).then((res) => res.data.list);
+      }).then((res) => (res && res.data && Array.isArray(res.data.list) ? res.data.list : []));
 
-      function parseComic(comic) {
+      const parseComic = (comic) => {
+        const id =
+          String(comic.url || "")
+            .split("/")
+            .filter(Boolean)
+            .pop() || String(comic.id || "");
         return new Comic({
-          id: comic.url.split("/").pop(),
-          title: comic.title,
-          subTitle: comic.author,
-          cover: comic.pic,
-          tags: comic.tags.split(","),
-          description: comic.intro,
+          id,
+          title: comic.title || "",
+          subTitle: comic.author || "",
+          cover: comic.pic || "",
+          tags: this._splitTags(comic.tags),
+          description: comic.intro || "",
           status: comic.status == 0 ? "连载中" : "已完结",
         });
-      }
+      };
       return {
         comics: data.map(parseComic),
         maxPage: 100,
@@ -313,19 +406,20 @@ class ManWaBa extends ComicSource {
         pageSize,
       };
       let data = await this.fetchJson(url, { params }).then((res) => res.data);
-      let total = data.total;
-      let comics = data.list.map((item) => {
+      let total = Number(data.total || 0);
+      let list = Array.isArray(data.list) ? data.list : [];
+      let comics = list.map((item) => {
         return new Comic({
           id: item.id.toString(),
-          title: item.title,
-          subTitle: item.author,
-          cover: item.cover,
-          tags: item.tags.split(","),
-          description: item.description,
+          title: item.title || "",
+          subTitle: item.author || "",
+          cover: item.cover || "",
+          tags: this._splitTags(item.tags),
+          description: item.description || "",
           status: item.status == 0 ? "连载中" : "已完结",
         });
       });
-      let maxPage = Math.ceil(total / pageSize);
+      let maxPage = Math.max(1, Math.ceil(total / pageSize));
       return {
         comics,
         maxPage,
@@ -342,10 +436,7 @@ class ManWaBa extends ComicSource {
      */
     loadInfo: async (id) => {
       let url = `${this.api}/comic/${id}`;
-      let data = await this.fetchJson(url, { payload: undefined }).then(
-        (res) => res.data
-      );
-      this.logger.warn(`loadInfo: ${data}`);
+      let data = await this.fetchJson(url).then((res) => res.data);
       let chapterId = data.id;
       let chapterApi = `${this.api}/comic/chapter`;
       let params = {
@@ -354,31 +445,35 @@ class ManWaBa extends ComicSource {
         pageSize: 1,
       };
       let pageRes = await this.fetchJson(chapterApi, { params });
-      let total = pageRes.pagination.total;
-
-      let chapterRes = await this.fetchJson(chapterApi, {
-        params: {
-          ...params,
-          pageSize: total,
-        },
-      });
-      let chapterList = chapterRes.data;
+      let total = Number(pageRes.pagination?.total || 0);
       let chapters = new Map();
-      chapterList.forEach((item) => {
-        chapters.set(item.id.toString(), item.title.toString());
-      });
+
+      if (total > 0) {
+        let chapterRes = await this.fetchJson(chapterApi, {
+          params: {
+            ...params,
+            pageSize: total,
+          },
+        });
+        let chapterList = Array.isArray(chapterRes.data) ? chapterRes.data : [];
+        chapterList.forEach((item) => {
+          chapters.set(item.id.toString(), String(item.title ?? ""));
+        });
+      }
 
       return new ComicDetails({
-        title: data.title.toString(),
-        subTitle: data.author.toString(),
-        cover: data.cover,
+        title: String(data.title ?? ""),
+        subTitle: String(data.author ?? ""),
+        cover: data.cover || "",
         tags: {
-          类型: data.tags.split(","),
+          类型: this._splitTags(data.tags),
           状态: data.status == 0 ? "连载中" : "已完结",
         },
         chapters,
-        description: data.intro,
-        updateTime: new Date(data.editTime * 1000).toLocaleDateString(),
+        description: data.intro || "",
+        updateTime: data.editTime
+          ? new Date(data.editTime * 1000).toLocaleDateString()
+          : "",
       });
     },
     /**
@@ -388,25 +483,46 @@ class ManWaBa extends ComicSource {
      * @returns {Promise<{images: string[]}>}
      */
     loadEp: async (comicId, epId) => {
-      let imgApi = `${this.api}/comic/image/${epId}`;
-      let params = {
-        page: 1,
-        pageSize: 1,
-        imageSource: "https://tu.mhttu.cc",
-      };
-      let pageNum = await this.fetchJson(imgApi, {
-        params,
-      }).then((res) => res.data.pagination.total);
-      let imageRes = await this.fetchJson(imgApi, {
-        params: {
-          ...params,
-          page_size: pageNum,
-        },
-      }).then((res) => res.data.images);
-      let images = imageRes.map((item) => item.url);
+      const imgApi = `${this.api}/comic/image/${encodeURIComponent(String(epId))}`;
+      const fetchPage = (page) =>
+        this.fetchJson(imgApi, {
+          params: {
+            page,
+            page_size: ManWaBa.IMAGE_PAGE_SIZE,
+            imageSource: ManWaBa.IMAGE_SOURCE,
+          },
+        }).then((res) => (res && res.data ? res.data : {}));
+
+      const first = await fetchPage(1);
+      const totalPages = Number(first.pagination?.total_pages || 1);
+      const pagesData = [first];
+      if (totalPages > 1) {
+        const restPromises = [];
+        for (let p = 2; p <= totalPages; p++) {
+          restPromises.push(fetchPage(p));
+        }
+        const rest = await Promise.all(restPromises);
+        for (const r of rest) pagesData.push(r);
+      }
+
+      const images = [];
+      for (const pageData of pagesData) {
+        if (!Array.isArray(pageData.images)) continue;
+        for (const item of pageData.images) {
+          if (item && item.width !== -1 && item.url) {
+            images.push(item.url);
+          }
+        }
+      }
       return {
         images,
       };
+    },
+    onImageLoad: (url, comicId, epId) => {
+      return this._buildImageConfig(url);
+    },
+    onThumbnailLoad: (url) => {
+      return this._buildImageConfig(url);
     },
   };
 }

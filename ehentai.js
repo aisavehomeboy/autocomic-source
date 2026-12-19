@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.0"
+    version = "1.2.1"
 
     minAppVersion = "1.5.3"
 
@@ -164,7 +164,27 @@ class Ehentai extends ComicSource {
     }
 
     get baseUrl() {
-        return 'https://' + this.loadSetting("domain");
+        let domain = this.loadSetting("domain");
+        if (typeof domain !== "string" || domain.trim().length === 0) {
+            domain = "e-hentai.org";
+        }
+        return 'https://' + domain.trim();
+    }
+
+    /**
+     * Resolve pagination cursor to a valid HTTP(S) URL, ignoring non-URL values (e.g. numeric page `1`).
+     * @param next {unknown}
+     * @param fallbackUrl {string}
+     * @returns {string}
+     */
+    resolveNextUrl(next, fallbackUrl) {
+        if (typeof next === "string") {
+            let trimmed = next.trim();
+            if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                return trimmed;
+            }
+        }
+        return fallbackUrl;
     }
 
     get apiUrl() {
@@ -222,6 +242,9 @@ class Ehentai extends ComicSource {
      * @returns {Promise<{comics: Comic[], next: string?}>}
      */
     async getGalleries(url, isLeaderBoard) {
+        if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            throw `Invalid gallery URL: ${url}`
+        }
         try {
             this.checkEHEvent();
         } catch (_) {}
@@ -252,7 +275,7 @@ class Ehentai extends ComicSource {
         let galleries = [];
 
         // compact mode
-        for (let item of document.querySelectorAll("table.itg.gltc > tbody > tr")) {
+        for (let item of document.querySelectorAll("table.itg.gltc > tbody > tr, table.itg.gltc > tr")) {
             try {
                 let type = item.children[0 + t].children[0].text;
                 let time = item.children[1 + t].children[2].children[0].text;
@@ -324,7 +347,7 @@ class Ehentai extends ComicSource {
         }
 
         // Extended mode
-        for (let item of document.querySelectorAll("table.itg.glte > tbody > tr")) {
+        for (let item of document.querySelectorAll("table.itg.glte > tbody > tr, table.itg.glte > tr")) {
             try {
                 let title = item.querySelector("td.gl2e > div > a > div > div.glink")?.text ?? "Unknown";
                 let type = item.querySelector("td.gl2e > div > div.gl3e > div.cn")?.text ?? "Unknown";
@@ -353,7 +376,7 @@ class Ehentai extends ComicSource {
         }
 
         // minimal mode
-        for (let item of document.querySelectorAll("table.itg.gltm > tbody > tr")) {
+        for (let item of document.querySelectorAll("table.itg.gltm > tbody > tr, table.itg.gltm > tr")) {
             try {
                 let title = item.querySelector("td.gl3m > a > div.glink")?.text ?? "Unknown";
                 let type = item.querySelector("td.gl1m > div.cs")?.text ?? "Unknown";
@@ -398,7 +421,7 @@ class Ehentai extends ComicSource {
             type: "multiPageComicList",
 
             loadNext: (next) => {
-                return this.getGalleries(next ?? this.baseUrl, false);
+                return this.getGalleries(this.resolveNextUrl(next, this.baseUrl), false);
             }
         },
         {
@@ -410,7 +433,7 @@ class Ehentai extends ComicSource {
             type: "multiPageComicList",
 
             loadNext: (next) => {
-                return this.getGalleries(next ?? `${this.baseUrl}/popular`, false);
+                return this.getGalleries(this.resolveNextUrl(next, `${this.baseUrl}/popular`), false);
             }
         },
         {
@@ -429,7 +452,7 @@ class Ehentai extends ComicSource {
                         next: null
                     };
                 }
-                return this.getGalleries(next ?? `${this.baseUrl}/watched`, false);
+                return this.getGalleries(this.resolveNextUrl(next, `${this.baseUrl}/watched`), false);
             }
         },
     ]
@@ -505,7 +528,7 @@ class Ehentai extends ComicSource {
             if(stars) {
                 url += `&f_srdd=${stars}`
             }
-            return this.getGalleries(next ?? url, false);
+            return this.getGalleries(this.resolveNextUrl(next, url), false);
         },
 
         // provide options for search
@@ -661,7 +684,7 @@ class Ehentai extends ComicSource {
             if(folder !== '-1') {
                 url += `?favcat=${folder}`
             }
-            return this.getGalleries(next ?? url, false);
+            return this.getGalleries(this.resolveNextUrl(next, url), false);
         }
     }
 
@@ -713,7 +736,7 @@ class Ehentai extends ComicSource {
             }
 
             let tags = new Map();
-            for(let tr of document.querySelectorAll("div#taglist > table > tbody > tr")) {
+            for(let tr of document.querySelectorAll("div#taglist > table > tbody > tr, div#taglist > table > tr")) {
                 tags.set(
                     tr.children[0].text.substring(0, tr.children[0].text.length - 1),
                     tr.children[1].children.map((e) =>
@@ -761,7 +784,7 @@ class Ehentai extends ComicSource {
                 tags.set("uploader", [uploader]);
             }
             
-            let time = document.querySelector("div#gdd > table > tbody > tr > td.gdt2").text
+            let time = document.querySelector("div#gdd > table > tbody > tr > td.gdt2, div#gdd > table > tr > td.gdt2")?.text ?? ""
 
             let script = document.querySelectorAll("script").find((e) => e.text.includes("var token"));
             let reg = RegExp("var\\s+(\\w+)\\s*=\\s*(.*?);", "g");
@@ -856,7 +879,7 @@ class Ehentai extends ComicSource {
                     images.push(parseImageUrl(e))
                 }
             }
-            let urls = document.querySelectorAll("table.ptb > tbody > tr > td > a").map((e) => e.attributes["href"])
+            let urls = document.querySelectorAll("table.ptb > tbody > tr > td > a, table.ptb > tr > td > a").map((e) => e.attributes["href"])
             let pageNumbers = urls.map((e) => {
                 let n = Number(e.split("=")[1])
                 if(isNaN(n)) {

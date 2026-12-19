@@ -1,22 +1,22 @@
 class ComicWalker extends ComicSource {
   name = "カドコミ";
   key = "comic_walker";
-  version = "1.0.1";
+  version = "1.0.2";
   minAppVersion = "1.6.0";
   url =
     "https://cdn.jsdelivr.net/gh/aisavehomeboy/autocomic-source@main/comic_walker.js";
 
   api_key = "ytBrdQ2ZYdRQguqEusVLxQVUgakNnVht";
 
-  latestVersion = "1.4.13";
+  latestVersion = "1.7.1";
 
   api_base = "https://mobileapp.comic-walker.com";
 
   get headers() {
+    const version = this.latestVersion || "1.7.1";
     const headers = {
       "X-API-Environment-Key": this.api_key,
-      "User-Agent": `BookWalkerApp/${this.latestVersion} (Android 13)`,
-      "Host": "mobileapp.comic-walker.com",
+      "User-Agent": `BookWalkerApp/${version} (Android 13)`,
       "Content-Type": "application/json"
     };
     const token = this.loadData("token");
@@ -31,58 +31,108 @@ class ComicWalker extends ComicSource {
       `${this.api_base}/v1/users`,
       this.headers,
       "POST",
+      undefined,
+      false,
     );
 
-    this.saveData("token", res.resources.access_token);
-    return res.resources.access_token;
+    const token = res?.resources?.access_token;
+    if (!token) {
+      throw new Error("カドコミ: failed to obtain access_token from /v1/users");
+    }
+    this.saveData("token", token);
+    return token;
   }
 
-  async request(url, headers, method = "GET", data) {
-    let response;
-    if (method === "GET") {
-      response = await Network.get(url, headers);
-    } else if (method === "POST") {
-      response = await Network.post(url, headers, data);
-    } else {
-      throw new Error(`Unsupported method: ${method}`);
+  parseResponse(response, url) {
+    const status = Number(response?.status ?? 0);
+    const body = typeof response?.body === "string" ? response.body : "";
+    const trimmed = body.trim();
+    const isHtml = /^<!doctype html|^<html|^<head|^<body|<title>/i.test(trimmed);
+
+    if (status === 204) {
+      return { status, parsed: response, isHtml: false };
     }
-    if (
-      response.status === 204
-    ) {
+
+    if (!trimmed) {
+      if (status < 200 || status >= 300) {
+        throw new Error(`カドコミ request failed (HTTP ${status}): empty response from ${url}`);
+      }
+      throw new Error(`カドコミ request failed (HTTP ${status}): empty JSON body from ${url}`);
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (_) {
+      const detail = isHtml
+        ? "non-JSON HTML response (upstream block or gateway error)"
+        : `non-JSON response: ${trimmed.slice(0, 120)}`;
+      throw new Error(`カドコミ request failed (HTTP ${status}): ${detail} (${url})`);
+    }
+
+    return { status, parsed, isHtml };
+  }
+
+  async sendHttp(url, headers, method, data) {
+    if (method === "GET") {
+      return await Network.get(url, headers);
+    }
+    if (method === "POST") {
+      return await Network.post(url, headers, data);
+    }
+    throw new Error(`Unsupported method: ${method}`);
+  }
+
+  async request(url, headers, method = "GET", data, allowRetry = true) {
+    let response = await this.sendHttp(url, headers, method, data);
+    if (response.status === 204) {
       return response;
     }
-    response = JSON.parse(response.body);
+
+    let { status, parsed } = this.parseResponse(response, url);
     if (
-      response.code === "invalid_request_parameter" ||
-      response.code === "free_daily_reward_quota_exceeded" ||
-      response.code === "unauthorized"
+      allowRetry &&
+      (parsed?.code === "invalid_request_parameter" ||
+        parsed?.code === "free_daily_reward_quota_exceeded" ||
+        parsed?.code === "unauthorized")
     ) {
       await this.refreshToken();
-      if (method === "GET") {
-        response = await Network.get(url, this.headers);
-      } else if (method === "POST") {
-        response = await Network.post(url, this.headers, data);
-      } else {
-        throw new Error(`Unsupported method: ${method}`);
-      }
-      if (
-        response.status === 204
-      ) {
+      response = await this.sendHttp(url, this.headers, method, data);
+      if (response.status === 204) {
         return response;
       }
-      response = JSON.parse(response.body);
+      ({ status, parsed } = this.parseResponse(response, url));
     }
-    return response;
+
+    if (parsed?.code === "upgrade_required") {
+      throw new Error(
+        `カドコミ rejected app version (${this.latestVersion || "unknown"}): ${parsed.message || "upgrade_required"}. Note: Web browsers forbid custom User-Agent headers, which may trigger this error.`,
+      );
+    }
+
+    if (status < 200 || status >= 300) {
+      const codePart = parsed?.code ? ` (${parsed.code})` : "";
+      const msgPart = parsed?.message ? `: ${parsed.message}` : "";
+      throw new Error(`カドコミ HTTP ${status}${codePart}${msgPart}`);
+    }
+
+    return parsed;
   }
 
   async init() {
     const itunes_api = "https://itunes.apple.com/lookup?bundleId=jp.co.bookwalker.cwapp.ios&country=jp";
 
-    const resp = await Network.get(itunes_api);
-
-    if (resp.status == 200) {
-      const response = JSON.parse(resp.body);
-      this.latestVersion = response.version;
+    try {
+      const resp = await Network.get(itunes_api);
+      if (resp && resp.status == 200 && typeof resp.body === "string") {
+        const response = JSON.parse(resp.body);
+        const version = response?.results?.[0]?.version;
+        if (typeof version === "string" && version.trim()) {
+          this.latestVersion = version.trim();
+        }
+      }
+    } catch (_) {
+      // Keep the bundled fallback version when iTunes lookup fails or is blocked (e.g. Web CORS).
     }
 
     try {
@@ -102,10 +152,14 @@ class ComicWalker extends ComicSource {
           `${this.api_base}/v2/screens/home`,
           this.headers,
         );
+        const resources = res?.resources;
+        if (!resources || typeof resources !== "object") {
+          throw new Error("カドコミ home response missing resources");
+        }
 
         const result = {};
 
-        const newArrivals = res.resources.new_arrival_comics.map((item) =>
+        const newArrivals = (Array.isArray(resources.new_arrival_comics) ? resources.new_arrival_comics : []).map((item) =>
           new Comic({
             id: item.id,
             title: item.title,
@@ -115,7 +169,7 @@ class ComicWalker extends ComicSource {
         );
         result["今日の更新"] = newArrivals;
 
-        const attention = res.resources.attention_comics.map((item) =>
+        const attention = (Array.isArray(resources.attention_comics) ? resources.attention_comics : []).map((item) =>
           new Comic({
             id: item.comic_id,
             title: item.title,
@@ -125,8 +179,8 @@ class ComicWalker extends ComicSource {
         );
         result["注目作品"] = attention;
 
-        for (const pickup of res.resources.pickup_comics) {
-            const comics = pickup.comics.map((item) =>
+        for (const pickup of Array.isArray(resources.pickup_comics) ? resources.pickup_comics : []) {
+            const comics = (Array.isArray(pickup.comics) ? pickup.comics : []).map((item) =>
                 new Comic({
                     id: item.id,
                     title: item.title,
@@ -137,7 +191,7 @@ class ComicWalker extends ComicSource {
             result[pickup.name] = comics;
         }
 
-        const newSerialization = res.resources.new_serialization_comics.map((item) =>
+        const newSerialization = (Array.isArray(resources.new_serialization_comics) ? resources.new_serialization_comics : []).map((item) =>
             new Comic({
                 id: item.id,
                 title: item.title,
@@ -155,14 +209,16 @@ class ComicWalker extends ComicSource {
 
   search = {
     load: async (keyword, _, page) => {
+      const currentPage = page || 1;
       const res = await this.request(
-        `${this.api_base}/v1/search/comics?keyword=${keyword}&limit=20&offset=${
-          (page - 1) * 20
+        `${this.api_base}/v1/search/comics?keyword=${encodeURIComponent(keyword || "")}&limit=20&offset=${
+          (currentPage - 1) * 20
         }`,
         this.headers,
       );
+      const items = Array.isArray(res?.resources) ? res.resources : [];
 
-      const comics = res.resources.map((item) =>
+      const comics = items.map((item) =>
         new Comic({
           id: item.id,
           title: item.title,
@@ -174,13 +230,13 @@ class ComicWalker extends ComicSource {
         })
       );
       const pageInfo = {
-        hasNextPage: res.resources.length === 20,
+        hasNextPage: items.length === 20,
         endCursor: null,
       };
 
       return {
         comics,
-        maxPage: pageInfo.hasNextPage ? (page || 1) + 1 : (page || 1),
+        maxPage: pageInfo.hasNextPage ? currentPage + 1 : currentPage,
         endCursor: pageInfo.endCursor,
       };
     },
@@ -312,7 +368,7 @@ class ComicWalker extends ComicSource {
         return "";
       }).replace(/[?&]$/, "");
 
-      if (drm_hash.length < 2) {
+      if (!drm_hash || drm_hash.length < 2) {
         throw new Error(
           "drm_hash must be at least 2 characters long",
         );
@@ -333,17 +389,14 @@ class ComicWalker extends ComicSource {
       }
 
       const keyArray = key;
-      const onResponseScript = `
-        function onResponse(buffer) {
-          var key = [${keyArray.join(',')}];
-          var view = new Uint8Array(buffer);
-          for (var i = 0; i < view.length; i++) {
-        view[i] ^= key[i % key.length];
-          }
-          return buffer;
-        }
-        onResponse;
-      `;
+      const onResponseScript = `function (buffer) {
+  var key = [${keyArray.join(',')}];
+  var view = new Uint8Array(buffer);
+  for (var i = 0; i < view.length; i++) {
+    view[i] ^= key[i % key.length];
+  }
+  return buffer;
+}`;
       return {
         url: cleanUrl,
         headers: this.headers,

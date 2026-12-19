@@ -4,7 +4,7 @@ class ManHuaRen extends ComicSource {
 
     key = "manhuaren"
 
-    version = "1.0.1"
+    version = "1.0.2"
 
     minAppVersion = "1.6.0"
 
@@ -158,7 +158,7 @@ class ManHuaRen extends ComicSource {
     _formatGts() {
         const d = new Date(Date.now() + 8 * 3600 * 1000)
         const pad = (n) => String(n).padStart(2, "0")
-        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}+${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
     }
 
     _buildApiHeaders(userId) {
@@ -326,11 +326,18 @@ class ManHuaRen extends ComicSource {
         }
         const json = JSON.parse(res.body)
         if (json && json.errorResponse != null) {
-            this._clearCredentials()
-            if (retryOnAuthError && !(this.loadSetting("token") || "").trim()) {
-                return this._apiGet(path, params, false)
+            const errCode = Number(json.errorResponse.code)
+            const errMsg = json.errorResponse.message || String(json.errorResponse.code || "API error")
+            // 40005 为签名错误、-1 为上游请求发送错误，均非凭证失效，不应误清用户凭证
+            const isAuthError = errCode === 401 || errCode === 403 || errCode === 40001 || errCode === 40002 || errCode === 40003
+            if (isAuthError) {
+                this._clearCredentials()
+                if (retryOnAuthError && !(this.loadSetting("token") || "").trim()) {
+                    return this._apiGet(path, params, false)
+                }
+                throw `鉴权失败 (${errCode}: ${errMsg})，缓存凭证已清除，请重试或在设置中填写用户ID和Token`
             }
-            throw "请求出错，用户ID已自动清除。请重试或在设置中填写用户ID和Token"
+            throw `API 错误 (${errCode}: ${errMsg})`
         }
         return json.response
     }
@@ -354,16 +361,7 @@ class ManHuaRen extends ComicSource {
     _buildImageHeaders(imageUrl, referer) {
         return {
             'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-            'Accept-Encoding': 'gzip, deflate, br, zstd',
-            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            'Cache-Control': 'no-cache',
-            'Connection': 'keep-alive',
-            'Pragma': 'no-cache',
             'Referer': referer || 'http://www.dm5.com/dm5api/',
-            'Sec-Fetch-Dest': 'image',
-            'Sec-Fetch-Mode': 'no-cors',
-            'Sec-Fetch-Site': 'cross-site',
-            'Sec-Fetch-Storage-Access': 'active',
             'User-Agent': 'Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
         }
     }
@@ -730,10 +728,15 @@ class ManHuaRen extends ComicSource {
                 addGroup("单行本", dto.mangaRolls, "")
                 addGroup("番外", dto.mangaEpisode, "[番外] ")
 
+                const baseDesc = dto.mangaIntro || ""
+                const description = (chapters.size === 0 && dto.mangaHideReason)
+                    ? `[${dto.mangaHideReason}] ${baseDesc}`.trim()
+                    : baseDesc
+
                 return new ComicDetails({
                     title: dto.mangaName || "",
                     cover: cover,
-                    description: dto.mangaIntro || "",
+                    description: description,
                     tags: {
                         "作者": dto.mangaAuthors || [],
                         "状态": [status],
@@ -878,11 +881,16 @@ class ManHuaRen extends ComicSource {
         },
 
         loadEp: async (comicId, epId) => {
+            const rawEpId = epId == null ? "" : String(epId).trim()
+            if (!rawEpId || rawEpId === "undefined" || rawEpId === "null") {
+                throw new Error("章节 ID 无效或该漫画暂无可用章节")
+            }
+
             let sectionId = null
-            if (/^\d+$/.test(String(epId))) {
-                sectionId = String(epId)
+            if (/^\d+$/.test(rawEpId)) {
+                sectionId = rawEpId
             } else {
-                const m = String(epId).match(/mangaSectionId=(\d+)/)
+                const m = rawEpId.match(/mangaSectionId=(\d+)/)
                 if (m) sectionId = m[1]
             }
 
@@ -899,7 +907,7 @@ class ManHuaRen extends ComicSource {
                 return { images }
             }
 
-            let url = String(epId).endsWith('/') ? String(epId) : `${epId}/`
+            let url = rawEpId.endsWith('/') ? rawEpId : `${rawEpId}/`
             if (!url.startsWith('http')) url = this.baseUrl + (url.startsWith('/') ? '' : '/') + url
             let res = await Network.get(url, this._buildHeaders())
             if (res.status !== 200) throw new Error('获取章节内容失败: ' + res.status)

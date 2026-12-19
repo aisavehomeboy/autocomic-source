@@ -8,7 +8,7 @@ class CCC extends ComicSource {
     // unique id of the source
     key = "ccc"
 
-    version = "1.0.2"
+    version = "1.0.3"
 
     minAppVersion = "1.6.0"
 
@@ -17,8 +17,47 @@ class CCC extends ComicSource {
 
     apiUrl = "https://api.creative-comic.tw"
 
+    parseJsonResponse(res, action = "請求") {
+        const status = Number(res?.status ?? 0);
+        const body = typeof res?.body === "string" ? res.body : "";
+        const trimmed = body.trim();
+        const isHtml = /^<!doctype html|^<html|^<head|^<body|<title>/i.test(trimmed);
+
+        if (status < 200 || status >= 300) {
+            const detail = isHtml
+                ? "上游攔截或返回非 JSON HTML"
+                : trimmed.slice(0, 120) || "無回應內容";
+            if (status === 403) {
+                throw new Error(`${action}失敗（HTTP 403：${detail}，可能受地區限制或 API 存取受限）`);
+            }
+            throw new Error(`${action}失敗（HTTP ${status}：${detail}）`);
+        }
+
+        if (!trimmed) {
+            throw new Error(`${action}失敗（HTTP ${status}：回應內容為空）`);
+        }
+
+        try {
+            return JSON.parse(trimmed);
+        } catch (_) {
+            const detail = isHtml
+                ? "上游返回 HTML（非 JSON）"
+                : `非 JSON 回應：${trimmed.slice(0, 120)}`;
+            throw new Error(`${action}失敗（HTTP ${status}：${detail}）`);
+        }
+    }
+
+    requireApiData(res, action = "請求") {
+        const json = this.parseJsonResponse(res, action);
+        if (!json || typeof json !== "object" || json.data == null) {
+            const message = json?.message ? `：${json.message}` : "：回應缺少 data 欄位";
+            throw new Error(`${action}失敗${message}`);
+        }
+        return json.data;
+    }
+
     processToken(body) {
-        const result = JSON.parse(body);
+        const result = typeof body === "string" ? JSON.parse(body) : body;
         if (result.code != 0) {
             throw "登錄失敗";
         }
@@ -43,8 +82,8 @@ class CCC extends ComicSource {
                         "client_secret": "9eAhsCX3VWtyqTmkUo5EEaoH4MNPxrn6ZRwse7tE",
                         "refresh_token": refreshToken
                     });
-                    if (res.status === 200 && res.body.search("Token has been revoked") == -1) {
-                        this.processToken(res.body);
+                    if (res.status === 200 && typeof res.body === "string" && res.body.search("Token has been revoked") == -1) {
+                        this.processToken(this.parseJsonResponse(res, "刷新登錄憑證"));
                         token = this.loadData("token");
                         return {
                             device: "web_desktop",
@@ -79,13 +118,17 @@ class CCC extends ComicSource {
     async parseComics(url) {
         const res = await Network.get(url, await this.getApiHeaders());
         const result = [];
-        const jsonData = JSON.parse(res.body)["data"];
-        for (let c of jsonData["data"]) {
+        const jsonData = this.requireApiData(res, "載入漫畫列表");
+        const items = jsonData["data"];
+        if (!Array.isArray(items)) {
+            throw new Error("載入漫畫列表失敗：回應缺少 data.data 清單");
+        }
+        for (let c of items) {
             const tags = [];
-            for (let a of c["author"]) {
+            for (let a of (Array.isArray(c["author"]) ? c["author"] : [])) {
                 tags.push(a["name"]);
             }
-            if (typeof (c["type"]) == "object") {
+            if (c["type"] && typeof (c["type"]) == "object" && c["type"]["name"]) {
                 tags.push(c["type"]["name"]);
             }
             result.push({
@@ -97,7 +140,7 @@ class CCC extends ComicSource {
                 tags: tags
             });
         }
-        return { comics: result, maxPage: Math.ceil(jsonData["total"] / 20) };
+        return { comics: result, maxPage: Math.ceil((Number(jsonData["total"]) || 0) / 20) };
     }
 
     // [Optional] account related
@@ -110,7 +153,7 @@ class CCC extends ComicSource {
          */
         login: async (account, pwd) => {
             let res = await Network.get(`${this.apiUrl}/recaptcha#${randomInt(0, 999)}`, await this.getApiHeaders(true)); //使用隨機fragment來強制url重新加載
-            const captcha = JSON.parse(res.body);
+            const captcha = this.parseJsonResponse(res, "取得驗證碼");
             if (captcha.message != "ok") {
                 throw "登錄失敗";
             }
@@ -124,7 +167,7 @@ class CCC extends ComicSource {
                 "key": captcha.result.key,
                 "captcha": captcha_code
             })
-            this.processToken(res.body);
+            this.processToken(this.parseJsonResponse(res, "登錄"));
             return "ok";
         },
 
@@ -196,26 +239,30 @@ class CCC extends ComicSource {
             load: async () => {
                 const res = await Network.get(`${this.apiUrl}/public/home_v2`, await this.getApiHeaders());
                 const result = {};
-                const jsonData = JSON.parse(res.body)["data"];
+                const jsonData = this.requireApiData(res, "載入首頁");
+                const templates = jsonData["templates"];
+                if (!Array.isArray(templates)) {
+                    throw new Error("載入首頁失敗：回應缺少 data.templates 欄位");
+                }
                 let curTitle = null;
-                for (let data of jsonData["templates"]) {
+                for (let data of templates) {
                     if ([4, 5].indexOf(data["type"]) != -1) {
                         continue;
                     }
                     const comics = [];
-                    for (let c of data["list"]) {
+                    for (let c of (Array.isArray(data["list"]) ? data["list"] : [])) {
                         comics.push({
                             id: c["value"],
                             title: c["name"],
                             cover: c["image1"]??c["image2"]??c["image3"],
-                            tags: [c["book_type"]["name"]],
+                            tags: c["book_type"]?.["name"] ? [c["book_type"]["name"]] : [],
                             subtitle: c["brief"]
                         });
                     }
                     if (data["title"]) {
                         curTitle = data["title"];
                         result[curTitle] = comics;
-                    } else {
+                    } else if (curTitle && result[curTitle]) {
                         result[curTitle] = result[curTitle].concat(comics);
                     }
                 }
@@ -495,7 +542,8 @@ class CCC extends ComicSource {
                 throw "請先登錄";
             }
             const res = await Network.put(`${this.apiUrl}/book/${comicId}/collect`, await this.getApiHeaders(), { "is_collected": isAdding });
-            if (JSON.parse(res.body)["message"] != "ok") {
+            const json = this.parseJsonResponse(res, isAdding ? "添加收藏" : "移除收藏");
+            if (json["message"] != "ok") {
                 throw `${isAdding ? "添加" : "移除"}收藏失敗`;
             }
             return "ok";
@@ -535,46 +583,50 @@ class CCC extends ComicSource {
          */
         loadInfo: async (id) => {
             const res = await Network.get(`${this.apiUrl}/book/${id}/info`, await this.getApiHeaders());
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.requireApiData(res, "載入漫畫詳情");
             const authors = [];
-            for (let a of jsonData["author"]) {
+            for (let a of (Array.isArray(jsonData["author"]) ? jsonData["author"] : [])) {
                 authors.push(a["name"]);
             }
             const tags = [];
-            for (let t of jsonData["tags"]) {
+            for (let t of (Array.isArray(jsonData["tags"]) ? jsonData["tags"] : [])) {
                 tags.push(t["name"]);
             }
             const chapter_res = await Network.get(`${this.apiUrl}/book/${id}/chapter`, await this.getApiHeaders());
-            const chapterData = JSON.parse(chapter_res.body)["data"];
+            const chapterData = this.requireApiData(chapter_res, "載入章節列表");
             const chapters = new Map();
-            const rawChapters = (chapterData["chapters"] || []).slice().reverse();
+            const rawChapters = (Array.isArray(chapterData["chapters"]) ? chapterData["chapters"] : []).slice().reverse();
             for (let c of rawChapters) {
                 chapters.set(c["id"].toString(), `${!this.comic.freeRead(c) ? "[付費]" : ""}${c["vol_name"]}-${c["name"]}`);
             }
-            const recommend_res = await Network.get(`${this.apiUrl}/book/${id}/recommend`, await this.getApiHeaders());
-            const recommendData = JSON.parse(recommend_res.body)["data"];
             const recommends = [];
-            for (let r of recommendData["hot"]) {
-                recommends.push({
-                    title: r["name"],
-                    cover: r["image1"]??r["image2"]??r["image3"],
-                    id: r["id"].toString(),
-                    subtitle: r["brief"]
-                });
-            }
-            for (let r of recommendData["history"]) {
-                recommends.push({
-                    title: r["name"],
-                    cover: r["image1"]??r["image2"]??r["image3"],
-                    id: r["id"].toString()
-                });
-            }
-            for (let r of recommendData["also_buy"]) {
-                recommends.push({
-                    title: r["name"],
-                    cover: r["image1"]??r["image2"]??r["image3"],
-                    id: r["id"].toString()
-                });
+            try {
+                const recommend_res = await Network.get(`${this.apiUrl}/book/${id}/recommend`, await this.getApiHeaders());
+                const recommendData = this.requireApiData(recommend_res, "載入推薦漫畫");
+                for (let r of (Array.isArray(recommendData["hot"]) ? recommendData["hot"] : [])) {
+                    recommends.push({
+                        title: r["name"],
+                        cover: r["image1"]??r["image2"]??r["image3"],
+                        id: r["id"].toString(),
+                        subtitle: r["brief"]
+                    });
+                }
+                for (let r of (Array.isArray(recommendData["history"]) ? recommendData["history"] : [])) {
+                    recommends.push({
+                        title: r["name"],
+                        cover: r["image1"]??r["image2"]??r["image3"],
+                        id: r["id"].toString()
+                    });
+                }
+                for (let r of (Array.isArray(recommendData["also_buy"]) ? recommendData["also_buy"] : [])) {
+                    recommends.push({
+                        title: r["name"],
+                        cover: r["image1"]??r["image2"]??r["image3"],
+                        id: r["id"].toString()
+                    });
+                }
+            } catch (_) {
+                // Keep comic details available even if recommendations fail.
             }
             return new ComicDetails({
                 title: jsonData["name"],
@@ -602,7 +654,9 @@ class CCC extends ComicSource {
          */
         loadEp: async (comicId, epId) => {
             const res = await Network.get(`${this.apiUrl}/book/chapter/${epId}`, await this.getApiHeaders());
-            if (res.status == 403) {
+            const trimmedBody = typeof res?.body === "string" ? res.body.trim() : "";
+            const isHtml403 = res?.status == 403 && /^<!doctype html|^<html|^<head|^<body|<title>/i.test(trimmedBody);
+            if (res.status == 403 && !isHtml403) {
                 UI.showDialog("提示", "該章節需付費后閲讀", [
                     {
                         text: "取消",
@@ -617,9 +671,13 @@ class CCC extends ComicSource {
                 ]);
                 return { images: [] };
             }
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.requireApiData(res, "載入章節內容");
+            const proportion = jsonData?.chapter?.proportion;
+            if (!Array.isArray(proportion)) {
+                throw new Error("載入章節內容失敗：回應缺少 data.chapter.proportion 欄位");
+            }
             const images = [];
-            for (let img of jsonData["chapter"]["proportion"]) {
+            for (let img of proportion) {
                 images.push(img["id"].toString());
             }
             return {
@@ -635,7 +693,11 @@ class CCC extends ComicSource {
          */
         onImageLoad: async (url, comicId, epId) => {
             const res = await Network.get(`${this.apiUrl}/book/chapter/image/${url}`, await this.getApiHeaders());
-            const encryptedKey = Convert.decodeBase64(JSON.parse(res.body)["data"]["key"]);
+            const jsonData = this.requireApiData(res, "載入圖片金鑰");
+            if (typeof jsonData["key"] !== "string" || !jsonData["key"]) {
+                throw new Error("載入圖片金鑰失敗：回應缺少 data.key 欄位");
+            }
+            const encryptedKey = Convert.decodeBase64(jsonData["key"]);
             let token = this.loadData("token");
             if (token == null) {
                 token = "freeforccc2020reading";
@@ -679,13 +741,14 @@ class CCC extends ComicSource {
             const res = await Network.get(`${this.apiUrl}/book/${comicId}/reply?page=${page}&rows_per_page=20&sort_by=created_at&descending=true#${randomInt(0, 999)}`,
                 //使用隨機fragment來强制url重新加載
                 await this.getApiHeaders());
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.requireApiData(res, "載入評論");
+            const items = Array.isArray(jsonData["data"]) ? jsonData["data"] : [];
             let maxPage = 0;
             const comments = [];
             if (replyTo) {
-                for (let c of jsonData["data"]) {
+                for (let c of items) {
                     if (c["id"].toString() == replyTo) {
-                        for (let c_ of c["replies"]) {
+                        for (let c_ of (Array.isArray(c["replies"]) ? c["replies"] : [])) {
                             comments.push({
                                 userName: c_["member"]["name"] ? c_["member"]["name"] : c_["member"]["nickname"],
                                 avatar: c_["member"]["avatar"],
@@ -699,7 +762,7 @@ class CCC extends ComicSource {
                     }
                 }
             } else {
-                for (let c of jsonData["data"]) {
+                for (let c of items) {
                     comments.push({
                         userName: c["member"]["name"] ? c["member"]["name"] : c["member"]["nickname"],
                         avatar: c["member"]["avatar"],
@@ -711,7 +774,7 @@ class CCC extends ComicSource {
                         score: c["like_count"]
                     });
                 }
-                maxPage = Math.ceil(jsonData["total"] / 20);
+                maxPage = Math.ceil((Number(jsonData["total"]) || 0) / 20);
             }
             return {
                 comments: comments,
@@ -745,7 +808,8 @@ class CCC extends ComicSource {
             const headers = await this.getApiHeaders();
             headers["Content-Type"] = `multipart/form-data; boundary=${boundary}`;
             const res = await Network.post(url, headers, body);
-            if (JSON.parse(res.body)["message"] != "ok") {
+            const json = this.parseJsonResponse(res, "發表評論");
+            if (json["message"] != "ok") {
                 throw "評論失敗";
             }
             return "ok";
@@ -756,7 +820,8 @@ class CCC extends ComicSource {
             }
             const res = await Network.put(`${this.apiUrl}/book/reply/${commentId.split("@")[0]}/like`,
                 await this.getApiHeaders(), { "is_like": isLike ? 1 : 0 });
-            if (JSON.parse(res.body)["message"] != "ok") {
+            const json = this.parseJsonResponse(res, "點贊");
+            if (json["message"] != "ok") {
                 throw "點贊失敗";
             }
             return "ok";
